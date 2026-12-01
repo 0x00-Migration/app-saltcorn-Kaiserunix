@@ -19,7 +19,9 @@ export const reprAsJson = (v: any, jsonCol?: boolean): boolean =>
   (typeof v === "object" &&
     v !== null &&
     v?.constructor?.name !== "PlainDate" &&
-    !(v instanceof Date || isDateFromIframe(v)));
+    !(v instanceof Date || isDateFromIframe(v)) &&
+    !(typeof Buffer !== "undefined" && Buffer.isBuffer(v)) &&
+    !(v instanceof Uint8Array));
 
 const isDate = (value: any): boolean =>
   value && Object.prototype.toString.call(value) === "[object Date]";

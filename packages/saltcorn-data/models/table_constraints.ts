@@ -185,7 +185,10 @@ class TableConstraint {
   ): Promise<void> {
     const tblcs = await TableConstraint.find({ table_id: table.id });
     for (const c of tblcs) {
-      if (c.configuration.fields && c.configuration.fields.includes(field.name))
+      if (
+        (c.configuration?.fields && c.configuration.fields.includes(field.name)) ||
+        c.configuration?.field === field.name
+      )
         await c.delete();
     }
     if (!db.getRequestContext()?.client)

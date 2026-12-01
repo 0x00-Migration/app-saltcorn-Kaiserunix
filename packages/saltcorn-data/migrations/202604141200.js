@@ -3,6 +3,7 @@ const db = require("@saltcorn/data/db");
 // Change ref column from integer to text to support UUID primary keys.
 // Uses db.sqlsanitize so table names with whitespace or special chars are safe.
 const js = async () => {
+  if (!db.supports_alter_table) return;
   const schema = db.getTenantSchemaPrefix();
   const tables = await db.select("_sc_tables", { has_sync_info: true });
   for (const { name } of tables) {

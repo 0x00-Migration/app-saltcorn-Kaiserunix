@@ -4,6 +4,7 @@
  * @module sqlite
  */
 
+import { AsyncLocalStorage } from "async_hooks";
 import { Database } from "bun:sqlite";
 import { mkdirSync } from "fs";
 import { unlink } from "fs/promises";
@@ -33,79 +34,160 @@ import {
   do_add_index,
   do_drop_index,
   slugify,
-  afterCommit,
 } from "@saltcorn/db-common/sqlite-commons";
 
 export {
   slugify,
-  afterCommit,
 };
 
+type TxContext = {
+  txId: number;
+  savepoints: number;
+  afterCommitCbs: Array<() => Promise<void> | void>;
+};
+
+const txStorage = new AsyncLocalStorage<TxContext>();
 let txQueue: Promise<any> = Promise.resolve();
-let inTransactionDepth = 0;
+let nextTxId = 1;
+let activeTxId: number | null = null;
+let activeTxDone: Promise<void> | null = null;
+
+const waitForActiveTxIfNotOwner = async (): Promise<void> => {
+  while (activeTxId !== null) {
+    const ctx = txStorage.getStore();
+    if (ctx && ctx.txId === activeTxId) return;
+    const done = activeTxDone;
+    if (done) await done;
+    else break;
+  }
+};
+
+export const afterCommit = async (
+  f: () => Promise<void> | void
+): Promise<void> => {
+  const ctx = txStorage.getStore();
+  if (ctx && ctx.txId === activeTxId) {
+    ctx.afterCommitCbs.push(f);
+    return;
+  }
+  await f();
+};
 
 export const withTransaction = async (f: Function, onError?: Function) => {
-  // Re-entrant nested call inside an active transaction shares the outer tx
-  if (inTransactionDepth > 0) {
+  const existing = txStorage.getStore();
+  // True nested transaction inside the same owning async request -> SQLite SAVEPOINT
+  if (existing && existing.txId === activeTxId) {
+    const spName = `sp_${++existing.savepoints}`;
+    const savedCbLen = existing.afterCommitCbs.length;
     let aborted = false;
+    let spClosed = false;
+    await query(`SAVEPOINT "${spName}"`);
     const rollbackFn = async () => {
       aborted = true;
-    };
-    try {
-      const result = await f(rollbackFn);
-      if (aborted) throw new Error("Transaction aborted");
-      return result;
-    } catch (error) {
-      if (onError) return await onError(error);
-      throw error;
-    }
-  }
-
-  const runTx = async () => {
-    inTransactionDepth++;
-    let aborted = false;
-    let rolledBack = false;
-    await query("BEGIN IMMEDIATE");
-    const rollbackFn = async () => {
-      aborted = true;
-      if (!rolledBack) {
-        rolledBack = true;
-        await query("ROLLBACK");
+      existing.afterCommitCbs.length = savedCbLen;
+      if (!spClosed) {
+        spClosed = true;
+        await query(`ROLLBACK TO SAVEPOINT "${spName}"`);
+        await query(`RELEASE SAVEPOINT "${spName}"`);
       }
     };
     try {
       const result = await f(rollbackFn);
-      if (!aborted && !rolledBack) {
-        await query("COMMIT");
+      if (!aborted && !spClosed) {
+        spClosed = true;
+        await query(`RELEASE SAVEPOINT "${spName}"`);
       }
       return result;
     } catch (error) {
-      if (!rolledBack) {
-        rolledBack = true;
+      existing.afterCommitCbs.length = savedCbLen;
+      if (!spClosed) {
+        spClosed = true;
         try {
-          await query("ROLLBACK");
+          await query(`ROLLBACK TO SAVEPOINT "${spName}"`);
+          await query(`RELEASE SAVEPOINT "${spName}"`);
         } catch {
-          // ignore secondary rollback errors
+          // ignore secondary savepoint rollback error
         }
       }
       if (onError) return await onError(error);
       throw error;
-    } finally {
-      inTransactionDepth--;
     }
-  };
+  }
 
+  // Outer transaction: serialize across all concurrent requests via txQueue
   const prev = txQueue;
-  let release!: () => void;
+  let releaseQueue!: () => void;
   txQueue = new Promise<void>((res) => {
-    release = res;
+    releaseQueue = res;
   });
   await prev;
+
+  const txId = nextTxId++;
+  let releaseDone!: () => void;
+  activeTxDone = new Promise<void>((res) => {
+    releaseDone = res;
+  });
+  activeTxId = txId;
+
+  const ctx: TxContext = { txId, savepoints: 0, afterCommitCbs: [] };
+  let committed = false;
+  let result: any;
+  let handledError = false;
+  let errorResult: any;
+
   try {
-    return await runTx();
+    result = await txStorage.run(ctx, async () => {
+      let aborted = false;
+      let rolledBack = false;
+      let began = false;
+      const rollbackFn = async () => {
+        aborted = true;
+        ctx.afterCommitCbs.length = 0;
+        if (began && !rolledBack) {
+          rolledBack = true;
+          await query("ROLLBACK");
+        }
+      };
+      try {
+        await query("BEGIN IMMEDIATE");
+        began = true;
+        const innerResult = await f(rollbackFn);
+        if (!aborted && !rolledBack) {
+          await query("COMMIT");
+          committed = true;
+        }
+        return innerResult;
+      } catch (error) {
+        ctx.afterCommitCbs.length = 0;
+        if (began && !rolledBack) {
+          rolledBack = true;
+          try {
+            await query("ROLLBACK");
+          } catch {
+            // ignore secondary rollback errors
+          }
+        }
+        if (onError) {
+          handledError = true;
+          errorResult = await onError(error);
+          return errorResult;
+        }
+        throw error;
+      }
+    });
   } finally {
-    release();
+    activeTxId = null;
+    activeTxDone = null;
+    releaseDone();
+    releaseQueue();
   }
+
+  if (committed && ctx.afterCommitCbs.length > 0) {
+    for (const cb of ctx.afterCommitCbs) {
+      await cb();
+    }
+  }
+  return handledError ? errorResult : result;
 };
 
 export const tryCatchInTransaction = async (f: Function, onError: Function) => {
@@ -127,6 +209,35 @@ export const whenTransactionisFree = async (f: Function, onError?: Function) => 
 let sqliteDatabase: Database | null = null;
 let connectObj: any = null;
 let current_filepath: string;
+let sessionDatabase: Database | null = null;
+let sessionFilePath: string | null = null;
+let sessionPruneTimer: ReturnType<typeof setInterval> | null = null;
+let sharedSessionStore: any = null;
+
+const checkpointAndClose = (db: Database | null): void => {
+  if (!db) return;
+  try {
+    db.exec("PRAGMA wal_checkpoint(TRUNCATE);");
+  } catch {
+    // ignore checkpoint error on shutdown/memory db
+  }
+  try {
+    db.close();
+  } catch {
+    // ignore close error
+  }
+};
+
+const closeSessionDb = (): void => {
+  if (sessionPruneTimer) {
+    clearInterval(sessionPruneTimer);
+    sessionPruneTimer = null;
+  }
+  checkpointAndClose(sessionDatabase);
+  sessionDatabase = null;
+  sessionFilePath = null;
+  sharedSessionStore = null;
+};
 
 const openBunSqlite = (filepath: string): Database => {
   if (filepath && filepath !== ":memory:") {
@@ -144,7 +255,7 @@ const openBunSqlite = (filepath: string): Database => {
 const normalizeParamValue = (v: any): any => {
   if (v === undefined || v === null) return null;
   if (typeof v === "boolean") return v ? 1 : 0;
-  if (v instanceof Date) return v.toISOString();
+  if (v instanceof Date) return v.valueOf();
   if (typeof Buffer !== "undefined" && Buffer.isBuffer(v)) return v;
   if (v instanceof Uint8Array) return v;
   if (typeof v === "object") return JSON.stringify(v);
@@ -221,60 +332,49 @@ export function sql_log(sql: string, vs?: Value[]) {
  * @param {any} params
  * @returns {Promise<object>}
  */
-export function query(sql: string, params?: any): Promise<any> {
+export async function query(sql: string, params?: any): Promise<any> {
   sql_log(sql, params);
-  return new Promise((resolve, reject) => {
-    if (!sqliteDatabase) {
-      reject(new Error("The database connection is closed."));
-      return;
+  await waitForActiveTxIfNotOwner();
+  if (!sqliteDatabase) {
+    throw new Error("The database connection is closed.");
+  }
+  const trimmed = (sql || "").trim();
+  if (!trimmed) {
+    return { rows: [] };
+  }
+  const hasParams =
+    params !== undefined &&
+    params !== null &&
+    !(Array.isArray(params) && params.length === 0);
+
+  if (!hasParams) {
+    if (hasMultipleStatements(trimmed)) {
+      sqliteDatabase.exec(trimmed);
+      return { rows: [] };
     }
-    try {
-      const trimmed = (sql || "").trim();
-      if (!trimmed) {
-        resolve({ rows: [] });
-        return;
-      }
-      const hasParams =
-        params !== undefined &&
-        params !== null &&
-        !(Array.isArray(params) && params.length === 0);
+    const rows = sqliteDatabase.query(trimmed).all();
+    return { rows: Array.isArray(rows) ? rows : [] };
+  }
 
-      if (!hasParams) {
-        if (hasMultipleStatements(trimmed)) {
-          sqliteDatabase.exec(trimmed);
-          resolve({ rows: [] });
-          return;
-        }
-        const rows = sqliteDatabase.query(trimmed).all();
-        resolve({ rows: Array.isArray(rows) ? rows : [] });
-        return;
-      }
+  if (Array.isArray(params)) {
+    const normalized = params.map(normalizeParamValue);
+    const rows = sqliteDatabase.query(trimmed).all(...normalized);
+    return { rows: Array.isArray(rows) ? rows : [] };
+  }
 
-      if (Array.isArray(params)) {
-        const normalized = params.map(normalizeParamValue);
-        const rows = sqliteDatabase.query(trimmed).all(...normalized);
-        resolve({ rows: Array.isArray(rows) ? rows : [] });
-        return;
-      }
-
-      if (typeof params === "object") {
-        const normalizedObj: Record<string, any> = {};
-        for (const [k, v] of Object.entries(params)) {
-          normalizedObj[k] = normalizeParamValue(v);
-        }
-        const rows = sqliteDatabase.query(trimmed).all(normalizedObj);
-        resolve({ rows: Array.isArray(rows) ? rows : [] });
-        return;
-      }
-
-      const rows = sqliteDatabase
-        .query(trimmed)
-        .all(normalizeParamValue(params));
-      resolve({ rows: Array.isArray(rows) ? rows : [] });
-    } catch (err) {
-      reject(err);
+  if (typeof params === "object") {
+    const normalizedObj: Record<string, any> = {};
+    for (const [k, v] of Object.entries(params)) {
+      normalizedObj[k] = normalizeParamValue(v);
     }
-  });
+    const rows = sqliteDatabase.query(trimmed).all(normalizedObj);
+    return { rows: Array.isArray(rows) ? rows : [] };
+  }
+
+  const rows = sqliteDatabase
+    .query(trimmed)
+    .all(normalizeParamValue(params));
+  return { rows: Array.isArray(rows) ? rows : [] };
 }
 
 /**
@@ -287,7 +387,8 @@ export const changeConnection = async (connObj: any): Promise<void> => {
   if (!sqliteDatabase) {
     throw new Error("The database connection is closed.");
   }
-  sqliteDatabase.close();
+  closeSessionDb();
+  checkpointAndClose(sqliteDatabase);
   current_filepath = connObj.sqlite_path;
   sqliteDatabase = openBunSqlite(current_filepath);
 };
@@ -322,10 +423,11 @@ export const rollback = async () => {
  * @function
  */
 export const close = async (): Promise<void> => {
+  closeSessionDb();
   if (!sqliteDatabase) {
-    throw new Error("The database connection is closed.");
+    return;
   }
-  await sqliteDatabase.close();
+  checkpointAndClose(sqliteDatabase);
   sqliteDatabase = null;
 };
 
@@ -517,6 +619,7 @@ export const insert = async (
   obj: Row,
   opts: { noid?: boolean; ignoreExisting?: boolean } = {}
 ): Promise<string | void> => {
+  await waitForActiveTxIfNotOwner();
   if (!sqliteDatabase) {
     throw new Error("The database connection is closed.");
   }
@@ -705,8 +808,13 @@ export const get_session_filepath = (): string =>
  * @returns {any} a session.Store instance
  */
 export const getExpressSessionStore = (session: any): any => {
-  const Store = session.Store;
   const sessionPath = get_session_filepath();
+  if (sharedSessionStore && sessionDatabase && sessionFilePath === sessionPath) {
+    return sharedSessionStore;
+  }
+  closeSessionDb();
+
+  const Store = session.Store;
   if (sessionPath && sessionPath !== ":memory:") {
     const dir = dirname(sessionPath);
     if (dir) mkdirSync(dir, { recursive: true });
@@ -723,6 +831,8 @@ export const getExpressSessionStore = (session: any): any => {
     );
     CREATE INDEX IF NOT EXISTS idx_sessions_expired ON sessions(expired);
   `);
+  sessionDatabase = sdb;
+  sessionFilePath = sessionPath;
 
   const DEFAULT_TTL_MS = 30 * 24 * 60 * 60 * 1000;
   const getExpireMs = (sess: any): number => {
@@ -737,19 +847,27 @@ export const getExpressSessionStore = (session: any): any => {
   class BunSqliteSessionStore extends Store {
     constructor() {
       super();
-      const timer = setInterval(() => {
+      if (sessionPruneTimer) clearInterval(sessionPruneTimer);
+      sessionPruneTimer = setInterval(() => {
         try {
-          sdb.query("DELETE FROM sessions WHERE expired <= ?").run(Date.now());
+          if (sessionDatabase) {
+            sessionDatabase
+              .query("DELETE FROM sessions WHERE expired <= ?")
+              .run(Date.now());
+          }
         } catch {
           // ignore prune errors
         }
       }, 15 * 60 * 1000);
-      if (typeof (timer as any).unref === "function") (timer as any).unref();
+      if (typeof (sessionPruneTimer as any).unref === "function") {
+        (sessionPruneTimer as any).unref();
+      }
     }
 
     get(sid: string, cb: (err?: any, session?: any) => void) {
       try {
-        const row = sdb
+        if (!sessionDatabase) return cb(null, null);
+        const row = sessionDatabase
           .query("SELECT sess FROM sessions WHERE sid = ? AND expired > ?")
           .get(sid, Date.now());
         if (!row) return cb(null, null);
@@ -761,8 +879,9 @@ export const getExpressSessionStore = (session: any): any => {
 
     set(sid: string, sess: any, cb?: (err?: any) => void) {
       try {
+        if (!sessionDatabase) return cb && cb(null);
         const expired = getExpireMs(sess);
-        sdb
+        sessionDatabase
           .query(
             "INSERT OR REPLACE INTO sessions (sid, sess, expired) VALUES (?, ?, ?)"
           )
@@ -775,8 +894,9 @@ export const getExpressSessionStore = (session: any): any => {
 
     touch(sid: string, sess: any, cb?: (err?: any) => void) {
       try {
+        if (!sessionDatabase) return cb && cb(null);
         const expired = getExpireMs(sess);
-        sdb
+        sessionDatabase
           .query("UPDATE sessions SET expired = ? WHERE sid = ?")
           .run(expired, sid);
         cb && cb(null);
@@ -787,7 +907,8 @@ export const getExpressSessionStore = (session: any): any => {
 
     destroy(sid: string, cb?: (err?: any) => void) {
       try {
-        sdb.query("DELETE FROM sessions WHERE sid = ?").run(sid);
+        if (!sessionDatabase) return cb && cb(null);
+        sessionDatabase.query("DELETE FROM sessions WHERE sid = ?").run(sid);
         cb && cb(null);
       } catch (err) {
         cb && cb(err);
@@ -796,7 +917,8 @@ export const getExpressSessionStore = (session: any): any => {
 
     clear(cb?: (err?: any) => void) {
       try {
-        sdb.query("DELETE FROM sessions").run();
+        if (!sessionDatabase) return cb && cb(null);
+        sessionDatabase.query("DELETE FROM sessions").run();
         cb && cb(null);
       } catch (err) {
         cb && cb(err);
@@ -805,7 +927,8 @@ export const getExpressSessionStore = (session: any): any => {
 
     length(cb: (err?: any, count?: number) => void) {
       try {
-        const row = sdb
+        if (!sessionDatabase) return cb(null, 0);
+        const row = sessionDatabase
           .query("SELECT COUNT(*) as c FROM sessions WHERE expired > ?")
           .get(Date.now());
         cb(null, Number(row?.c || 0));
@@ -815,7 +938,8 @@ export const getExpressSessionStore = (session: any): any => {
     }
   }
 
-  return new BunSqliteSessionStore();
+  sharedSessionStore = new BunSqliteSessionStore();
+  return sharedSessionStore;
 };
 
 /**
@@ -959,9 +1083,59 @@ export const jsonMergeExpr = (colExpr: string, param: string): string =>
   `coalesce(${colExpr}, '{}'::jsonb) || ${param}::jsonb`;
 // no array parameters: IN-lists expand to positional placeholders
 export const supports_array_param_in = false;
-// sqlite has no server-side session store to clear
-export const deleteSessionsForUser = async (): Promise<void> => {};
-export const deleteSessionsForTenant = async (): Promise<void> => {};
+// Delete sessions for a user or tenant from the shared SQLite session store
+export const deleteSessionsForUser = async (
+  userId?: string,
+  tenant?: string
+): Promise<void> => {
+  if (!sessionDatabase || userId === undefined || userId === null) return;
+  try {
+    const rows = sessionDatabase
+      .query("SELECT sid, sess FROM sessions")
+      .all() as Array<{ sid: string; sess: string }>;
+    const delStmt = sessionDatabase.query("DELETE FROM sessions WHERE sid = ?");
+    for (const row of rows) {
+      try {
+        const parsed = JSON.parse(row.sess);
+        const u = parsed?.passport?.user;
+        if (
+          u &&
+          String(u.id) === String(userId) &&
+          (!tenant || !u.tenant || u.tenant === tenant)
+        ) {
+          delStmt.run(row.sid);
+        }
+      } catch {
+        // ignore malformed session row
+      }
+    }
+  } catch {
+    // ignore if sessions table unavailable
+  }
+};
+export const deleteSessionsForTenant = async (
+  tenant?: string
+): Promise<void> => {
+  if (!sessionDatabase || !tenant) return;
+  try {
+    const rows = sessionDatabase
+      .query("SELECT sid, sess FROM sessions")
+      .all() as Array<{ sid: string; sess: string }>;
+    const delStmt = sessionDatabase.query("DELETE FROM sessions WHERE sid = ?");
+    for (const row of rows) {
+      try {
+        const parsed = JSON.parse(row.sess);
+        if (parsed?.passport?.user?.tenant === tenant) {
+          delStmt.run(row.sid);
+        }
+      } catch {
+        // ignore malformed session row
+      }
+    }
+  } catch {
+    // ignore if sessions table unavailable
+  }
+};
 export const dropCheckConstraintIfExists = async (
   qTable: string,
   conName: string
@@ -1000,12 +1174,15 @@ export const deferForeignKeys = async (client: {
 };
 
 // Pull the offending field name out of a unique-violation error message.
-// e.g. `SQLITE_CONSTRAINT: UNIQUE constraint failed: books.author`
+// Handles both node-sqlite3 (`SQLITE_CONSTRAINT: UNIQUE constraint failed: books.author`)
+// and bun:sqlite (`UNIQUE constraint failed: books.author`).
 export const parseUniqueConstraintError = (
   msg: string,
   tableName: string
 ): string =>
-  msg.replace(`SQLITE_CONSTRAINT: UNIQUE constraint failed: ${tableName}.`, "");
+  msg
+    .replace(/^SQLITE_CONSTRAINT(?:_UNIQUE)?:\s*/i, "")
+    .replace(`UNIQUE constraint failed: ${tableName}.`, "");
 
 // Canonical key for a multi-field unique constraint, to compare against the
 // field name parsed above. sqlite reports `books.author, books.pages`; the

@@ -8,6 +8,7 @@
   "framework": "none",
   "public": "public",
   "size": [1280, 840],
+  "multiple": true,
   "heapMb": 1536,
   "backend": {
     "entry": "acde-backend/server.ts",

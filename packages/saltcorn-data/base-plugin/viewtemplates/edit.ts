@@ -781,10 +781,25 @@ const render = async ({
   }
 
   if (destination_type === "Back to referer") {
-    form.hidden("_referer");
-    form.values._referer = mobileReferrer
-      ? mobileReferrer
-      : req.headers?.referer;
+    let refTarget: string | undefined;
+    if (mobileReferrer) {
+      refTarget = mobileReferrer;
+    } else if (
+      typeof req?.originalUrl === "string" &&
+      req.originalUrl.startsWith("/page/")
+    ) {
+      refTarget = req.originalUrl;
+    } else if (
+      typeof req?.headers?.referer === "string" &&
+      req.headers.referer.trim() &&
+      req.headers.referer !== "undefined"
+    ) {
+      refTarget = req.headers.referer;
+    }
+    if (refTarget) {
+      form.hidden("_referer");
+      form.values._referer = refTarget;
+    }
   }
   if (hiddenLoginDest && req.query.dest) {
     form.hidden("dest");
@@ -1745,7 +1760,12 @@ const whenDone = async (
     const db_row = await table.getRow({ [table.pk_name]: originalID });
     row = { ...db_row, ...row0 };
   } else row = row0;
-  if (destination_type === "Back to referer" && body._referer) {
+  if (
+    destination_type === "Back to referer" &&
+    typeof body._referer === "string" &&
+    body._referer.trim() &&
+    body._referer !== "undefined"
+  ) {
     res_redirect(toSafeRelativeUrl(body._referer));
     return;
   } else if (destination_type === "Page" && page_when_done) {

@@ -50,8 +50,28 @@ import path from "path";
 import { ZipBuilder } from "@saltcorn/admin-models/models/zip";
 import _am_backup from "@saltcorn/admin-models/models/backup";
 const { extract } = _am_backup;
-import createDOMPurify from "dompurify";
 import { Req, Res } from "@saltcorn/types/base_types";
+
+// Pure-JS SVG/MathML sanitizer (avoids bundling jsdom + hardcoded xhr-sync-worker.js path)
+const DANGEROUS_SVG_TAG_RE =
+  /<\s*(script|iframe|object|embed|foreignObject|applet|base|meta|link)\b[^>]*>[\s\S]*?<\s*\/\s*\1\s*>|<\s*(script|iframe|object|embed|foreignObject|applet|base|meta|link)\b[^>]*\/?\s*>/gi;
+const EVENT_ATTR_RE =
+  /\s+on[a-z0-9_-]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi;
+const DANGEROUS_URI_ATTR_RE =
+  /\s+(?:xlink:)?(?:href|src|action|formaction|data)\s*=\s*(?:"\s*(?:javascript|vbscript|data\s*:\s*text\/html)[^"]*"|'\s*(?:javascript|vbscript|data\s*:\s*text\/html)[^']*')/gi;
+
+function sanitizeSvgOrMathml(raw: string): string {
+  let prev = "";
+  let cur = String(raw || "");
+  while (cur !== prev) {
+    prev = cur;
+    cur = cur
+      .replace(DANGEROUS_SVG_TAG_RE, "")
+      .replace(EVENT_ATTR_RE, "")
+      .replace(DANGEROUS_URI_ATTR_RE, "");
+  }
+  return cur;
+}
 /**
  * @type {object}
  * @const
@@ -446,14 +466,8 @@ router.get(
         file.mimetype === "image/svg+xml" ||
         file.mimetype === "application/mathml+xml"
       ) {
-        // jsdom is heavy to load (~130ms) and only needed for svg/mathml
-        // sanitization, so require it lazily rather than at module load.
-        // @ts-ignore
-        const { JSDOM } = await import("jsdom");
-        const window = new JSDOM("").window;
-        const DOMPurify = createDOMPurify(window);
         const contents = await fs.promises.readFile(file.location, "utf-8");
-        const clean = DOMPurify.sanitize(contents);
+        const clean = sanitizeSvgOrMathml(contents);
         res.send(clean);
         return;
       }
@@ -513,14 +527,8 @@ router.get(
         file.mimetype === "image/svg+xml" ||
         file.mimetype === "application/mathml+xml"
       ) {
-        // jsdom is heavy to load (~130ms) and only needed for svg/mathml
-        // sanitization, so require it lazily rather than at module load.
-        // @ts-ignore
-        const { JSDOM } = await import("jsdom");
-        const window = new JSDOM("").window;
-        const DOMPurify = createDOMPurify(window);
         const contents = await fs.promises.readFile(file.location, "utf-8");
-        const clean = DOMPurify.sanitize(contents);
+        const clean = sanitizeSvgOrMathml(contents);
         res.send(clean);
         return;
       }

@@ -1210,7 +1210,9 @@ router.post(
           }
         }
       } else {
-        const { rows } = await db.query(`PRAGMA table_info("${table.name}")`);
+        const { rows } = await db.query(
+          `PRAGMA table_info("${db.sqlsanitize(table.name)}")`
+        );
         const col = rows.find((r: any) => r.name === colName)!;
         if (col) {
           const type = findType(col.type) || "String";

@@ -1,18 +1,25 @@
 import { getState } from "../../db/state.js";
 import path from "path";
-import clientS3Pkg from "@aws-sdk/client-s3";
-import s3RequestPresignerPkg from "@aws-sdk/s3-request-presigner";
+import * as clientS3Pkg from "@aws-sdk/client-s3";
+import * as s3RequestPresignerPkg from "@aws-sdk/s3-request-presigner";
 import db from "../../db/index.js";
 const getStateInstance = () => {
   return getState()!;
 };
 // @aws-sdk is heavy to load (~50ms) and only used when S3 storage is
-// configured, so require it lazily rather than at module load time.
+// configured, so resolve namespace/default interop lazily.
 let _awsS3: any;
-const awsS3 = () => _awsS3 || (_awsS3 = clientS3Pkg);
+const awsS3 = () =>
+  _awsS3 ||
+  (_awsS3 = (clientS3Pkg as any).S3Client
+    ? clientS3Pkg
+    : (clientS3Pkg as any).default || clientS3Pkg);
 let _presigner: any;
 const presigner = () =>
-  _presigner || (_presigner = s3RequestPresignerPkg);
+  _presigner ||
+  (_presigner = (s3RequestPresignerPkg as any).getSignedUrl
+    ? s3RequestPresignerPkg
+    : (s3RequestPresignerPkg as any).default || s3RequestPresignerPkg);
 
 const posixPath = path.posix;
 

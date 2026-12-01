@@ -887,42 +887,49 @@ router.get(
 router.post(
   "/create_first_user",
   error_catcher(async (req: Req, res: Res) => {
-    const hasUsers = await User.nonEmpty();
-    if (!hasUsers) {
-      const form = loginForm(req, true);
-      form.fields.unshift(default_language_field);
-      form.validate(req.body || {});
+    const form = loginForm(req, true);
+    form.fields.unshift(default_language_field);
+    form.validate(req.body || {});
 
-      if (form.hasErrors) {
-        form.action = "/auth/create_first_user";
-        form.submitLabel = req.__("Create user");
-        form.blurb = req.__(
-          "Please create your first user account, which will have administrative privileges. You can add other users and give them administrative privileges later."
-        );
-        res.sendAuthWrap(req.__(`Create first user`), form, {});
-      } else {
-        const { email, password, default_language } = form.values;
-        const u: any = await User.create({
-          email,
-          password,
-          role_id: 1,
-          language: default_language,
-        });
-        await getState()!.setConfig("default_locale", default_language);
-        req.login(u.session_object, function (err: any) {
-          if (!err) {
-            Trigger.emitEvent("Login", null, u);
-            res.redirect("/");
-          } else {
-            req.flash("danger", err);
-            res.redirect("/auth/signup");
-          }
-        });
-      }
-    } else {
+    const txResult = await db.withTransaction(async () => {
+      const hasUsers = await User.nonEmpty();
+      if (hasUsers) return { alreadyExists: true as const };
+      if (form.hasErrors) return { hasErrors: true as const };
+      const { email, password, default_language } = form.values;
+      const u: any = await User.create({
+        email,
+        password,
+        role_id: 1,
+        language: default_language,
+      });
+      return { user: u, default_language };
+    });
+
+    if ((txResult as any)?.alreadyExists) {
       req.flash("danger", req.__("Users already present"));
       res.redirect("/auth/login");
+      return;
     }
+    if ((txResult as any)?.hasErrors) {
+      form.action = "/auth/create_first_user";
+      form.submitLabel = req.__("Create user");
+      form.blurb = req.__(
+        "Please create your first user account, which will have administrative privileges. You can add other users and give them administrative privileges later."
+      );
+      res.sendAuthWrap(req.__(`Create first user`), form, {});
+      return;
+    }
+    const { user: u, default_language } = txResult as any;
+    await getState()!.setConfig("default_locale", default_language);
+    req.login(u.session_object, function (err: any) {
+      if (!err) {
+        Trigger.emitEvent("Login", null, u);
+        res.redirect("/");
+      } else {
+        req.flash("danger", err);
+        res.redirect("/auth/signup");
+      }
+    });
   })
 );
 

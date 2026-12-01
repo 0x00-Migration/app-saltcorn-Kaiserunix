@@ -34,6 +34,7 @@ const reset = async (
     await (db as any).drop_reset_schema(schema);
   }
 
+  const createBaselineSchema = async () => {
   await db.query(`
     CREATE TABLE ${ifNotExists} ${schemaQdot}_sc_roles (
       id ${serial} primary key,
@@ -174,6 +175,13 @@ const reset = async (
 
     CREATE INDEX ${ifNotExists} "_sc_IDX_session_expire" ON "${db.connectObj.default_schema}"."_sc_session" ("expire");
   `);
+  };
+
+  if (db.isSQLite) {
+    await db.withTransaction(createBaselineSchema);
+  } else {
+    await createBaselineSchema();
+  }
 
   // do db migration
   await migrate(schema);

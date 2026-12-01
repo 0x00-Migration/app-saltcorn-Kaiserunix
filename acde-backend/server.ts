@@ -162,14 +162,29 @@ async function main() {
   Plugin.registerFixedPlugins(fixedPlugins);
   if (PluginInstaller) Plugin.setPluginInstaller(PluginInstaller);
 
-  // Initialize or migrate SQLite schema idempotently (check _sc_migrations so existing DB is never reset)
+  // Initialize or migrate SQLite schema idempotently.
+  // Verify ALL baseline tables exist so an interrupted first boot cleanly resets instead of bricking.
+  const BASELINE_TABLES = [
+    "_sc_migrations",
+    "_sc_plugins",
+    "_sc_config",
+    "_sc_tables",
+    "users",
+    "_sc_roles",
+  ];
   const existingTables = await db.listTables();
-  const hasCoreSchema = existingTables.some(
-    (t: any) => t.name === "_sc_migrations"
-  );
-  if (!hasCoreSchema) {
-    console.log("[saltcorn] Initializing fresh SQLite schema in", dbPath);
-    await db.reset(true);
+  const tableNames = new Set(existingTables.map((t: any) => t.name));
+  const hasAllBaseline = BASELINE_TABLES.every((t) => tableNames.has(t));
+  if (!hasAllBaseline) {
+    if (existingTables.length > 0) {
+      console.warn(
+        "[saltcorn] Incomplete baseline schema detected from interrupted first boot; resetting cleanly."
+      );
+      await db.reset(false);
+    } else {
+      console.log("[saltcorn] Initializing fresh SQLite schema in", dbPath);
+      await db.reset(true);
+    }
   } else {
     await migrate();
     await getState()!.refresh(true);
@@ -201,10 +216,13 @@ async function main() {
   const timeout = +state.getConfig("timeout", 120);
   server.setTimeout(timeout * 1000);
 
-  // Attach Socket.IO for dynamic updates / collaborative features
+  // Attach Socket.IO for dynamic updates / collaborative features (aligned with serve.js:901-980)
+  let ioServer: any = null;
   try {
+    const View = ((await import("@saltcorn/data/models/view")) as any).default;
     const io = new socketioMod.Server({ transports: ["websocket"] });
     io.attach(server);
+    ioServer = io;
     const passport = (passportMod as any).default ?? passportMod;
     const sessionMiddleware = getSessionStore(900);
     const passportInit = passport.initialize();
@@ -216,8 +234,77 @@ async function main() {
       io.of(ns).use(wrap(passportInit));
       io.of(ns).use(wrap(passportSession));
     }
-    state.setRoomEmitter((tenant: string, room: string, msg: any) => {
-      io.of("/").to(room).emit("message", msg);
+    state.setRoomEmitter(
+      (tenant: string, viewname: string, room_id: any, msg: any) => {
+        io.of("/").to(`${tenant}_${viewname}_${room_id}`).emit("message", msg);
+      }
+    );
+    state.setLogEmitter?.((tenant: string, level: number, msg: string) => {
+      io.of("/")
+        .to(`_logs_${tenant}_`)
+        .emit("log_msg", { text: msg, time: Date.now(), level });
+    });
+    state.setRestoreEmitter?.((_tenant: string, jobId: string, data: any) => {
+      io.of("/").to(`_restore_${jobId}_`).emit("restore_progress", data);
+    });
+    state.setCollabEmitter?.(
+      (tenant: string, type: string, data: any, viewname: string) => {
+        io.of("/").to(`_${tenant}_collab_room_${viewname}_`).emit(type, data);
+      }
+    );
+    state.setDynamicUpdateEmitter?.(
+      (tenant: string, data: any, userIds: any) => {
+        if (userIds === null) {
+          io.of("/")
+            .to(`_${tenant}_public_dynamic_update_room`)
+            .emit("dynamic_update", data);
+        } else if (Array.isArray(userIds)) {
+          for (const userId of userIds) {
+            io.of("/")
+              .to(`_${tenant}:${userId}_dynamic_update_room`)
+              .emit("dynamic_update", data);
+          }
+        } else if (userIds === undefined) {
+          io.of("/")
+            .to(`_${tenant}_dynamic_update_room`)
+            .emit("dynamic_update", data);
+        }
+      }
+    );
+    io.of("/").on("connection", (socket: any) => {
+      const ten = db.connectObj.default_schema || "public";
+      socket.on("join_room", ([viewname, room_id]: [string, any]) => {
+        try {
+          const view = View.findOne({ name: viewname });
+          if (view?.viewtemplateObj?.authorize_join) {
+            view.viewtemplateObj
+              .authorize_join(view, room_id, socket.request.user)
+              .then((authorized: boolean) => {
+                if (authorized) socket.join(`${ten}_${viewname}_${room_id}`);
+              })
+              .catch(() => {});
+          } else {
+            socket.join(`${ten}_${viewname}_${room_id}`);
+          }
+        } catch (err: any) {
+          state.log(1, `Socket join_room error: ${err?.stack || err}`);
+        }
+      });
+      socket.on("join_restore_room", (jobId: string, callback?: Function) => {
+        if (typeof jobId === "string" && /^[0-9a-f-]{36}$/i.test(jobId)) {
+          socket.join(`_restore_${jobId}_`);
+          if (typeof callback === "function") callback({ ok: true });
+        }
+      });
+      socket.on("join_dynamic_update_room", () => {
+        const uid = socket.request.user?.id;
+        if (uid) {
+          socket.join(`_${ten}_dynamic_update_room`);
+          socket.join(`_${ten}:${uid}_dynamic_update_room`);
+        } else {
+          socket.join(`_${ten}_public_dynamic_update_room`);
+        }
+      });
     });
   } catch (err: any) {
     console.warn("[saltcorn] Socket.IO setup skipped:", err?.message || err);
@@ -230,19 +317,43 @@ async function main() {
     );
   });
 
+  // Graceful shutdown well within Dopame OS's 3s SIGTERM -> SIGKILL budget:
+  // Stop accepting new connections, close idle sockets, force-drain after 800ms,
+  // checkpoint WAL and close both main + session SQLite databases cleanly.
   let shuttingDown = false;
   const shutdown = () => {
     if (shuttingDown) return;
     shuttingDown = true;
-    server.close(async () => {
+    let dbClosed = false;
+    const finishShutdown = async () => {
+      if (dbClosed) return;
+      dbClosed = true;
       try {
         await db.close();
       } catch {
         // ignore close errors
       }
       process.exit(0);
+    };
+
+    try {
+      ioServer?.close?.();
+    } catch {
+      // ignore io close errors
+    }
+    server.close(() => {
+      finishShutdown();
     });
-    setTimeout(() => process.exit(0), 2500).unref();
+    if (typeof (server as any).closeIdleConnections === "function") {
+      (server as any).closeIdleConnections();
+    }
+    setTimeout(() => {
+      if (typeof (server as any).closeAllConnections === "function") {
+        (server as any).closeAllConnections();
+      }
+      finishShutdown();
+    }, 800).unref();
+    setTimeout(() => process.exit(0), 2200).unref();
   };
   process.on("SIGTERM", shutdown);
   process.on("SIGINT", shutdown);

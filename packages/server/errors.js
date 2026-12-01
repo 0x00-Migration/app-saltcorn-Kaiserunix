@@ -21,11 +21,14 @@ async function (err, req, res, next) {
   const devmode = state.getConfig("development_mode", false);
   const log_sql = state.getConfig("log_sql", false);
   const role = (req.user || {}).role_id || 100;
+  const isAcdeJsonApi =
+    req.originalUrl?.startsWith("/acde-api/") ||
+    req.url?.startsWith("/acde-api/");
   if (err.message && err.message.includes("invalid csrf token")) {
     state.log(2, err.message);
-    // the mobile app can't see a redirect, it refreshes the token and retries
-    if (req.smr) {
-      res.status(403).json({ error: "invalid csrf token" });
+    // the mobile app and /acde-api/* JSON callers can't consume an HTML redirect
+    if (req.smr || isAcdeJsonApi) {
+      res.status(403).json({ ok: false, error: "invalid csrf token" });
       return;
     }
 
@@ -42,7 +45,12 @@ async function (err, req, res, next) {
   if (!(devmode && log_sql) && createCrash) await Crash.create(err, req);
   else console.error(err);
   const err_message = err.message + (err.detail ? ": " + err.detail : "");
-  if (req.xhr) {
+  if (isAcdeJsonApi) {
+    res.status(code).json({
+      ok: false,
+      error: devmode || role === 1 ? err_message : req.__("An error occurred"),
+    });
+  } else if (req.xhr) {
     res
       .status(code)
       .send(

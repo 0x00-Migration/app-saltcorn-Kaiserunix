@@ -11,7 +11,7 @@
     "prepare:assets": "bun scripts/prepare.mjs --assets-only",
     "build:tsc": "bun scripts/prepare.mjs",
     "dev": "acdev dev",
-    "build": "acdev build",
+    "build": "bun scripts/prepare.mjs && acdev build",
     "check": "acdev check --platform linux",
     "test": "acdev test"
   },
