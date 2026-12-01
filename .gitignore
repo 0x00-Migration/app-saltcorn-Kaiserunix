@@ -1,2 +1,11 @@
 node_modules/
 .acde/
+*.log
+.DS_Store
+plugin_packages/
+plugins_folder/
+git_plugins/
+*.sqlite
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm

@@ -1,0 +1,69 @@
+{
+  "name": "@saltcorn/builder",
+  "version": "1.7.0-beta.5",
+  "description": "Drag and drop view builder for Saltcorn, open-source no-code platform",
+  "main": "index.js",
+  "homepage": "https://saltcorn.com",
+  "scripts": {
+    "build": "webpack --mode production",
+    "builddev": "webpack --mode development",
+    "watch": "webpack --watch --mode development",
+    "test": "NODE_ENV=test node --require ./setup-node-runner.js --test",
+    "tsc": "echo \"Error: no TypeScript support yet\"",
+    "clean": "echo \"Error: no TypeScript support yet\""
+  },
+  "repository": "github:saltcorn/saltcorn",
+  "author": "Tom Nielsen",
+  "license": "MIT",
+  "devDependencies": {
+    "@babel/core": "^7.29.0",
+    "@babel/plugin-syntax-import-assertions": "^7.28.6",
+    "@babel/plugin-syntax-import-attributes": "^7.28.6",
+    "@babel/preset-env": "^7.29.0",
+    "@babel/preset-react": "^7.28.5",
+    "@craftjs/core": "^0.2.12",
+    "@craftjs/layers": "^0.2.7",
+    "@craftjs/utils": "^0.2.5",
+    "@fonticonpicker/react-fonticonpicker": "1.2.0",
+    "@fortawesome/fontawesome-svg-core": "1.2.34",
+    "@fortawesome/free-regular-svg-icons": "5.15.2",
+    "@fortawesome/free-solid-svg-icons": "5.15.2",
+    "@fortawesome/react-fontawesome": "0.1.14",
+    "@monaco-editor/react": "4.7.0",
+    "@saltcorn/common-code": "1.7.0-beta.5",
+    "@tippyjs/react": "4.2.6",
+    "babel-loader": "9.2.1",
+    "ckeditor4-react": "2.0.0",
+    "classnames": "2.3.2",
+    "glob-parent": "^5.1.2",
+    "immer": "9.0.21",
+    "jsdom": "26.0.0",
+    "lodash": "4.17.21",
+    "monaco-editor": "^0.52.2",
+    "process": "0.11.10",
+    "prop-types": "15.8.1",
+    "react": "^18.2.0",
+    "react-bootstrap-icons": "1.10.3",
+    "react-contenteditable": "3.3.7",
+    "react-dom": "^18.2.0",
+    "react-select": "5.8.0",
+    "react-test-renderer": "18.2.0",
+    "react-transition-group": "4.4.5",
+    "webpack": "5.97.1",
+    "webpack-cli": "6.0.1"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "dependencies": {
+    "mobile-drag-drop": "^2.3.0-rc.2",
+    "styled-components": "^6.3.8"
+  },
+  "overrides": {
+    "immer": "9.0.21",
+    "glob-parent": "^5.1.2",
+    "undici": "7.12.0",
+    "parse5": "7.2.1",
+    "parse5-htmlparser2-tree-adapter": "7.0.0"
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "name": "@saltcorn/base-plugin",
+  "version": "1.7.0-beta.5",
+  "description": "Base plugin for saltcorn",
+  "main": "index.js",
+  "repository": "github:saltcorn/saltcorn",
+  "scripts": {
+    "test": "echo No tests",
+    "tsc": "echo \"Error: no TypeScript support yet\"",
+    "clean": "echo \"Error: no TypeScript support yet\""
+  },
+  "dependencies": {
+    "@saltcorn/data": "1.7.0-beta.5"
+  },
+  "author": "Tom Nielsen",
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  }
+}

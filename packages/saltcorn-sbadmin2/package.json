@@ -1,0 +1,21 @@
+{
+  "name": "@saltcorn/sbadmin2",
+  "version": "1.7.0-beta.5",
+  "description": "SB Admin 2 layout plugin",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo No tests",
+    "tsc": "echo \"Error: no TypeScript support yet\"",
+    "clean": "echo \"Error: no TypeScript support yet\""
+  },
+  "dependencies": {
+    "@saltcorn/data": "1.7.0-beta.5",
+    "@saltcorn/markup": "1.7.0-beta.5"
+  },
+  "author": "Tom Nielsen",
+  "license": "MIT",
+  "repository": "github:saltcorn/saltcorn",
+  "publishConfig": {
+    "access": "public"
+  }
+}
