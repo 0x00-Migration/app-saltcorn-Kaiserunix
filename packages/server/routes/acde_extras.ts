@@ -38,6 +38,43 @@ const escHtml = (s: unknown): string =>
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
 
+const safeJsonForScript = (obj: unknown): string =>
+  JSON.stringify(obj)
+    .replace(/</g, "\\u003c")
+    .replace(/>/g, "\\u003e")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
+
+const isAdminJson = (req: Req, res: Res, next: any) => {
+  if (!req.user) {
+    res.status(401).json({ code: "unauthorized", error: "Authentication required" });
+    return;
+  }
+  if (req.user.role_id !== 1) {
+    res.status(403).json({ code: "forbidden", error: "Admin privileges required" });
+    return;
+  }
+  next();
+};
+
+type SampleBatchRecord = {
+  tableId: number;
+  fieldNames: string[];
+  entries: Array<{ id: any; fingerprint: string }>;
+};
+const sampleBatches = new Map<string, SampleBatchRecord>();
+const MAX_SAMPLE_BATCHES = 50;
+
+function rowFingerprint(row: Record<string, any> | null | undefined, fieldNames: string[]): string {
+  if (!row) return "";
+  const norm: Record<string, any> = {};
+  for (const fn of fieldNames) {
+    const v = row[fn];
+    norm[fn] = v instanceof Date ? v.toISOString() : v ?? null;
+  }
+  return JSON.stringify(norm);
+}
+
 function collectLayoutViewRefs(node: any, out: Set<string>) {
   if (!node || typeof node !== "object") return;
   if (Array.isArray(node)) {
@@ -677,7 +714,7 @@ async function computeTableProfile(table: any) {
 
 router.get(
   "/acde-api/tools/field-impact-by-id/:fieldId",
-  isAdmin,
+  isAdminJson,
   error_catcher(async (req: Req, res: Res) => {
     const fieldId = Number(req.params.fieldId);
     if (!Number.isFinite(fieldId)) {
@@ -700,7 +737,7 @@ router.get(
 
 router.get(
   "/acde-api/tools/field-impact/:tableId/:fieldId",
-  isAdmin,
+  isAdminJson,
   error_catcher(async (req: Req, res: Res) => {
     const tableId = Number(req.params.tableId);
     const fieldId = Number(req.params.fieldId);
@@ -723,7 +760,7 @@ router.get(
 
 router.get(
   "/acde-api/tools/health-audit",
-  isAdmin,
+  isAdminJson,
   error_catcher(async (_req: Req, res: Res) => {
     res.json(await computeHealthAudit());
   })
@@ -731,7 +768,7 @@ router.get(
 
 router.post(
   "/acde-api/tools/generate-sample-data",
-  isAdmin,
+  isAdminJson,
   error_catcher(async (req: Req, res: Res) => {
     const { tableId, tableName, count: rawCount, dryRun, seed: rawSeed } =
       req.body || {};
@@ -793,15 +830,40 @@ router.post(
       return;
     }
 
+    const pk = table.pk_name || "id";
+    const fieldNames = editableFields.map((f: any) => f.name);
     const insertedIds: any[] = [];
+    const batchEntries: Array<{ id: any; fingerprint: string }> = [];
     const errors: string[] = [];
     for (const row of generatedRows) {
-      try {
-        const id = await table.insertRow(row, req.user);
-        if (id !== undefined && id !== null) insertedIds.push(id);
-      } catch (e: any) {
-        errors.push(e?.message || String(e));
+      const insRes = await table.tryInsertRow(row, req.user);
+      if ("error" in insRes) {
+        errors.push(String(insRes.error));
+      } else {
+        const id = insRes.success;
+        if (id !== undefined && id !== null) {
+          insertedIds.push(id);
+          const stored = await table.getRow({ [pk]: id });
+          batchEntries.push({
+            id,
+            fingerprint: rowFingerprint(stored || row, fieldNames),
+          });
+        }
       }
+    }
+
+    let batchId: string | null = null;
+    if (batchEntries.length > 0 && table.id != null) {
+      batchId = `batch_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+      if (sampleBatches.size >= MAX_SAMPLE_BATCHES) {
+        const oldestKey = sampleBatches.keys().next().value;
+        if (oldestKey) sampleBatches.delete(oldestKey);
+      }
+      sampleBatches.set(batchId, {
+        tableId: table.id,
+        fieldNames,
+        entries: batchEntries,
+      });
     }
 
     res.json({
@@ -809,6 +871,7 @@ router.post(
       dryRun: false,
       tableId: table.id,
       tableName: table.name,
+      batchId,
       insertedCount: insertedIds.length,
       insertedIds,
       errors,
@@ -819,9 +882,9 @@ router.post(
 
 router.post(
   "/acde-api/tools/delete-sample-batch",
-  isAdmin,
+  isAdminJson,
   error_catcher(async (req: Req, res: Res) => {
-    const { tableId, tableName, ids } = req.body || {};
+    const { tableId, tableName, batchId, ids } = req.body || {};
     const table = tableId
       ? Table.findOne({ id: Number(tableId) })
       : tableName
@@ -831,13 +894,42 @@ router.post(
       res.status(404).json({ error: "Table not found" });
       return;
     }
-    if (!Array.isArray(ids) || ids.length === 0) {
-      res.status(400).json({ error: "ids must be a non-empty array" });
+    const pk = table.pk_name || "id";
+
+    if (typeof batchId === "string" && batchId.trim()) {
+      const batch = sampleBatches.get(batchId.trim());
+      if (!batch || batch.tableId !== table.id) {
+        res.status(404).json({
+          code: "not_found",
+          error: "Sample batch not found or already undone",
+        });
+        return;
+      }
+      let deletedCount = 0;
+      let skippedCount = 0;
+      for (const entry of batch.entries) {
+        const current = await table.getRow({ [pk]: entry.id });
+        if (!current) continue;
+        if (rowFingerprint(current, batch.fieldNames) !== entry.fingerprint) {
+          skippedCount++;
+          continue;
+        }
+        await table.deleteRows({ [pk]: entry.id }, req.user);
+        deletedCount++;
+      }
+      sampleBatches.delete(batchId.trim());
+      res.json({ ok: true, tableName: table.name, deletedCount, skippedCount });
       return;
     }
-    const pk = table.pk_name || "id";
+
+    if (!Array.isArray(ids) || ids.length === 0) {
+      res.status(400).json({ error: "batchId or non-empty ids array is required" });
+      return;
+    }
     let deletedCount = 0;
     for (const id of ids) {
+      const existing = await table.getRow({ [pk]: id });
+      if (!existing) continue;
       await table.deleteRows({ [pk]: id }, req.user);
       deletedCount++;
     }
@@ -847,7 +939,7 @@ router.post(
 
 router.get(
   "/acde-api/tools/table-profile/:tableId",
-  isAdmin,
+  isAdminJson,
   error_catcher(async (req: Req, res: Res) => {
     const raw = req.params.tableId;
     const table = /^\d+$/.test(raw)
@@ -867,7 +959,7 @@ router.get(
 
 router.post(
   "/acde-api/actions/create_table_with_fields",
-  isAdmin,
+  isAdminJson,
   error_catcher(async (req: Req, res: Res) => {
     const {
       name,
@@ -881,8 +973,51 @@ router.post(
       res.status(400).json({ code: "bad_args", error: "tableName is required" });
       return;
     }
+    if (!Array.isArray(fields)) {
+      res.status(400).json({ code: "bad_args", error: "fields must be an array" });
+      return;
+    }
     const cleanName = rawName.trim();
-    let table = Table.findOne({ name: cleanName });
+    const existingTable = Table.findOne({ name: cleanName });
+    const existingRowCount = existingTable ? await existingTable.countRows({}) : 0;
+    const validTypes = new Set(Object.keys(getState()?.types || {}));
+
+    // Pre-validate field specs before mutating schema
+    for (const fSpec of fields) {
+      const rawLabel =
+        (typeof fSpec?.label === "string" && fSpec.label.trim()) ||
+        (typeof fSpec?.name === "string" && fSpec.name.trim()) ||
+        "";
+      if (!rawLabel) continue;
+      const requestedType = String(fSpec?.type || "String").trim();
+      const isKeyType = requestedType.startsWith("Key to ");
+      if (requestedType !== "File" && !isKeyType && !validTypes.has(requestedType)) {
+        res.status(400).json({
+          code: "bad_args",
+          error: `Unknown field type "${requestedType}" for field "${rawLabel}"`,
+        });
+        return;
+      }
+      if (isKeyType) {
+        const refName = requestedType.slice("Key to ".length).trim();
+        if (!Table.findOne({ name: refName })) {
+          res.status(400).json({
+            code: "bad_args",
+            error: `Referenced table "${refName}" not found for field "${rawLabel}"`,
+          });
+          return;
+        }
+      }
+      if (existingRowCount > 0 && fSpec?.required && fSpec?.is_unique) {
+        res.status(400).json({
+          code: "bad_args",
+          error: `Cannot add field "${rawLabel}" with both required and unique on non-empty table "${cleanName}"`,
+        });
+        return;
+      }
+    }
+
+    let table = existingTable;
     let created = false;
     if (!table) {
       table = await Table.create(cleanName, {
@@ -895,7 +1030,7 @@ router.post(
     const existingNames = new Set(
       (table.getFields ? table.getFields() : []).map((f: any) => f.name)
     );
-    for (const fSpec of Array.isArray(fields) ? fields : []) {
+    for (const fSpec of fields) {
       const rawLabel =
         (typeof fSpec?.label === "string" && fSpec.label.trim()) ||
         (typeof fSpec?.name === "string" && fSpec.name.trim()) ||
@@ -936,7 +1071,7 @@ router.post(
 
 router.post(
   "/acde-api/actions/create_table_views",
-  isAdmin,
+  isAdminJson,
   error_catcher(async (req: Req, res: Res) => {
     const {
       tableName,
@@ -955,17 +1090,60 @@ router.post(
       res.status(404).json({ code: "not_found", error: `Table "${tableName}" not found` });
       return;
     }
+
+    const resolvedListName = createList
+      ? (listViewName && String(listViewName).trim()) || `${table.name}List`
+      : null;
+    const resolvedEditName = createEdit
+      ? (editViewName && String(editViewName).trim()) || `${table.name}Edit`
+      : null;
+
+    if (resolvedListName && resolvedEditName && resolvedListName === resolvedEditName) {
+      res.status(409).json({
+        code: "conflict",
+        error: `listViewName and editViewName cannot both be "${resolvedListName}"`,
+      });
+      return;
+    }
+
+    // Check conflicts before creating either view
+    if (resolvedListName) {
+      const existingList = await View.findOne({ name: resolvedListName });
+      if (
+        existingList &&
+        (existingList.table_id !== table.id || existingList.viewtemplate !== "List")
+      ) {
+        res.status(409).json({
+          code: "conflict",
+          error: `View "${resolvedListName}" already exists with a different table or template (${existingList.viewtemplate})`,
+        });
+        return;
+      }
+    }
+    if (resolvedEditName) {
+      const existingEdit = await View.findOne({ name: resolvedEditName });
+      if (
+        existingEdit &&
+        (existingEdit.table_id !== table.id || existingEdit.viewtemplate !== "Edit")
+      ) {
+        res.status(409).json({
+          code: "conflict",
+          error: `View "${resolvedEditName}" already exists with a different table or template (${existingEdit.viewtemplate})`,
+        });
+        return;
+      }
+    }
+
     const viewsOut: any[] = [];
 
-    if (createList) {
-      const vName = (listViewName && String(listViewName).trim()) || `${table.name}List`;
-      let existing = await View.findOne({ name: vName });
+    if (resolvedListName) {
+      let existing = await View.findOne({ name: resolvedListName });
       if (!existing) {
         const configuration = await initial_config_all_fields(false)({
           table_id: table.id,
         });
         existing = await View.create({
-          name: vName,
+          name: resolvedListName,
           viewtemplate: "List",
           table_id: table.id,
           min_role: Number(min_role) || 100,
@@ -980,16 +1158,15 @@ router.post(
       });
     }
 
-    if (createEdit) {
-      const vName = (editViewName && String(editViewName).trim()) || `${table.name}Edit`;
-      let existing = await View.findOne({ name: vName });
+    if (resolvedEditName) {
+      let existing = await View.findOne({ name: resolvedEditName });
       if (!existing) {
         const configuration = await initial_config_all_fields(true)({
           table_id: table.id,
         });
         configuration.destination_type = "Back to referer";
         existing = await View.create({
-          name: vName,
+          name: resolvedEditName,
           viewtemplate: "Edit",
           table_id: table.id,
           min_role: Number(min_role) || 100,
@@ -1017,7 +1194,7 @@ router.post(
 
 router.post(
   "/acde-api/actions/compose_page_with_views",
-  isAdmin,
+  isAdminJson,
   error_catcher(async (req: Req, res: Res) => {
     const {
       pageName,
@@ -1041,7 +1218,7 @@ router.post(
     if (heading && typeof heading === "string") {
       blocks.push({
         type: "blank",
-        contents: heading,
+        contents: escHtml(heading),
         textStyle: "h2",
         block: true,
       });
@@ -1095,7 +1272,7 @@ router.post(
 
 router.post(
   "/acde-api/actions/insert_table_record",
-  isAdmin,
+  isAdminJson,
   error_catcher(async (req: Req, res: Res) => {
     const { tableName, record, row } = req.body || {};
     const payloadRow =
@@ -1117,7 +1294,12 @@ router.post(
       res.status(404).json({ code: "not_found", error: `Table "${tableName}" not found` });
       return;
     }
-    const id = await table.insertRow(payloadRow, req.user);
+    const insRes = await table.tryInsertRow(payloadRow, req.user);
+    if ("error" in insRes) {
+      res.status(400).json({ code: "validation_error", error: String(insRes.error) });
+      return;
+    }
+    const id = insRes.success;
     const pk = table.pk_name || "id";
     const saved = id != null ? await table.getRow({ [pk]: id }) : payloadRow;
     res.json({
@@ -1133,7 +1315,7 @@ router.post(
 
 router.post(
   "/acde-api/actions/query_table_records",
-  isAdmin,
+  isAdminJson,
   error_catcher(async (req: Req, res: Res) => {
     const { tableName, limit = 50 } = req.body || {};
     if (!tableName) {
@@ -1331,9 +1513,9 @@ router.get(
 
 <script>
 (function() {
-  var TABLES = ${JSON.stringify(tablesJson)};
-  var INITIAL_AUDIT = ${JSON.stringify(audit)};
-  var PRESELECT_TABLE = ${JSON.stringify(preselectTableId)};
+  var TABLES = ${safeJsonForScript(tablesJson)};
+  var INITIAL_AUDIT = ${safeJsonForScript(audit)};
+  var PRESELECT_TABLE = ${safeJsonForScript(preselectTableId)};
   var lastSampleBatch = null;
 
   function esc(s) {
@@ -1545,9 +1727,9 @@ router.get(
     if (dryRun) {
       statusEl.innerHTML = '<div class="alert alert-secondary py-1 small">Preview ready: ' + esc(data.count) + " constraint-compliant rows for " + esc(data.tableName) + " (not inserted yet).</div>";
     } else {
-      lastSampleBatch = { tableId: data.tableId, tableName: data.tableName, ids: data.insertedIds };
+      lastSampleBatch = { tableId: data.tableId, tableName: data.tableName, batchId: data.batchId, ids: data.insertedIds };
       undoBtn.classList.toggle("d-none", !data.insertedIds || !data.insertedIds.length);
-      statusEl.innerHTML = '<div class="alert alert-success py-1 small">Inserted <strong>' + esc(data.insertedCount) + "</strong> sample rows into <strong>" + esc(data.tableName) + '</strong>. <a href="/table/' + esc(data.tableId) + '">Inspect table</a></div>';
+      statusEl.innerHTML = '<div class="alert alert-success py-1 small">Inserted ' + esc(data.insertedCount) + ' sample rows into ' + esc(data.tableName) + '. <a href="/table/' + esc(data.tableId) + '">Inspect table</a></div>';
     }
     if (data.rows && data.rows.length) {
       var cols = Object.keys(data.rows[0]);
@@ -1600,9 +1782,9 @@ router.get(
       return;
     }
     statusEl.innerHTML =
-      '<div class="alert alert-success py-1 small">Profiled <strong>' + esc(data.tableName) +
-      "</strong>: " + esc(data.totalRows) + " rows, " + esc(data.columnCount) +
-      " columns, average completeness <strong>" + esc(data.avgCompleteness) + "%</strong>.</div>";
+      '<div class="alert alert-success py-1 small">Profiled ' + esc(data.tableName) +
+      ": " + esc(data.totalRows) + " rows, " + esc(data.columnCount) +
+      " columns, average completeness " + esc(data.avgCompleteness) + "%.</div>";
     resEl.innerHTML =
       '<table class="table table-sm table-bordered"><thead><tr><th>Column</th><th>Type</th><th>Completeness</th><th>Distinct / Dupes</th><th>Range / Stats</th><th>Top Values</th><th>Advisories</th></tr></thead><tbody>' +
       data.columns.map(function(c) {

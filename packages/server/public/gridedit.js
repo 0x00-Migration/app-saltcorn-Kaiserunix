@@ -156,10 +156,10 @@ function add_tabulator_row() {
   window.tabulator_table.addRow({}, true);
 }
 
-function delete_tabulator_row(e, cell) {
+async function delete_tabulator_row(e, cell) {
   const def = cell.getColumn().getDefinition();
   if (def && def.formatterParams && def.formatterParams.confirm) {
-    if (!confirm("Are you sure you want to delete this row?")) return;
+    if (!(await window.scAcdeConfirmAsync("Are you sure you want to delete this row?"))) return;
   }
   const tableName =
     def?.formatterParams?.tableName || window.tabulator_table_name;

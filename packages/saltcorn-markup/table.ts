@@ -56,7 +56,16 @@ const headerCell = (hdr: any, opts: any, ix: number): string => {
       ...(hdr.align ? { class: `text-align-${hdr.align}` } : {}),
     },
     hdr.sortlink
-      ? span({ onclick: hdr.sortlink, class: "link-style" }, hdr.label)
+      ? span(
+          {
+            onclick: hdr.sortlink,
+            onkeydown: `if(event.key==='Enter'||event.key===' '){event.preventDefault();${hdr.sortlink}}`,
+            role: "button",
+            tabindex: "0",
+            class: "link-style",
+          },
+          hdr.label
+        )
       : hdr.header_underline
         ? span({ style: "text-decoration: underline" }, hdr.label)
         : hdr.label,
@@ -74,6 +83,7 @@ const headerCell = (hdr: any, opts: any, ix: number): string => {
           "data-bs-toggle": "dropdown",
           "aria-haspopup": "true",
           "aria-expanded": "false",
+          "aria-label": `Filter ${hdr.row_label || hdr.label || "column"}`,
           id: rndid,
         }),
         div(

@@ -101,12 +101,26 @@ const ListColumn = ({
           </div>
           <div className="d-flex flex-column h-100 justify-content-between">
             {childIx !== null && childIx > 0 ? (
-              <FontAwesomeIcon icon={faArrowUp} onClick={moveUp} />
+              <button
+                type="button"
+                className="btn btn-link btn-sm p-0 text-body"
+                aria-label={`Move column ${childIx + 1} up`}
+                onClick={moveUp}
+              >
+                <FontAwesomeIcon icon={faArrowUp} aria-hidden="true" />
+              </button>
             ) : (
               <span></span>
             )}
             {childIx !== null && childIx < nChildren - 1 ? (
-              <FontAwesomeIcon icon={faArrowDown} onClick={moveDown} />
+              <button
+                type="button"
+                className="btn btn-link btn-sm p-0 text-body"
+                aria-label={`Move column ${childIx + 1} down`}
+                onClick={moveDown}
+              >
+                <FontAwesomeIcon icon={faArrowDown} aria-hidden="true" />
+              </button>
             ) : (
               <span></span>
             )}

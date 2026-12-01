@@ -499,7 +499,7 @@ const innerField =
           type: "hidden",
           class: `form-control ${validClass} ${hdr.class || ""}`,
           name: text_attr(name),
-          ...(v
+          ...(v && v[hdr.form_name] !== undefined && v[hdr.form_name] !== null
             ? {
                 value:
                   v[hdr.form_name]?.constructor?.name === "PlainDate"
@@ -1403,9 +1403,11 @@ const renderFormLayout = (form: Form): string => {
               action_bordercol || "#000000"
             }; color: ${action_textcol || "#000000"}`
           : null;
-      const confirmStr = confirm
-        ? `if(confirm('${form.req?.__?.("Are you sure?") || "Are you sure?"}'))`
-        : "";
+      const confirmMsg = text_attr(
+        form.req?.__?.("Are you sure?") || "Are you sure?"
+      );
+      const wrapConfirm = (bodyJs: string) =>
+        confirm ? `scAcdeConfirm('${confirmMsg}', ()=>{${bodyJs}})` : bodyJs;
       const spinnerStr = spinner ? `spin_action_link(this);` : "";
       if (action_name && action_name.startsWith("Login with ")) {
         const method_label = action_name.replace("Login with ", "");
@@ -1448,33 +1450,37 @@ const renderFormLayout = (form: Form): string => {
           const dest = configuration && configuration.after_delete_url;
           if (isNode && !form.req?.smr) {
             return mkBtn(
-              `onClick="${spinnerStr}${confirmStr}ajax_post('${action_url}', {success:()=>{${
-                form.req?.xhr ? `close_saltcorn_modal();` : ""
-              }${
-                dest
-                  ? `window.location.href='${dest}';`
-                  : form.req?.xhr
-                    ? `location.reload();`
-                    : `history.back();`
-              }}})" type="button"`
+              `onClick="${wrapConfirm(
+                `${spinnerStr}ajax_post('${action_url}', {success:()=>{${
+                  form.req?.xhr ? `close_saltcorn_modal();` : ""
+                }${
+                  dest
+                    ? `window.location.href='${dest}';`
+                    : form.req?.xhr
+                      ? `location.reload();`
+                      : `history.back();`
+                }}})`
+              )}" type="button"`
             );
           } else {
             return mkBtn(
-              `onClick="${spinnerStr}${confirmStr}local_post('${action_url}', {after_delete_url:'${
-                dest || "/"
-              }'})" type="button"`
+              `onClick="${wrapConfirm(
+                `${spinnerStr}local_post('${action_url}', {after_delete_url:'${
+                  dest || "/"
+                }'})`
+              )}" type="button"`
             );
           }
         } else return "";
       }
       if (action_name === "Reset") {
         return mkBtn(
-          `onClick="${spinnerStr}${confirmStr}reset_nearest_form(this)" type="button"`
+          `onClick="${wrapConfirm(`${spinnerStr}reset_nearest_form(this)`)}" type="button"`
         );
       }
       if (action_name === "Cancel") {
         return mkBtn(
-          `onClick="${spinnerStr}${confirmStr}cancel_form($(this).closest('form'))" type="button"`
+          `onClick="${wrapConfirm(`${spinnerStr}cancel_form($(this).closest('form'))`)}" type="button"`
         );
       }
       if (action_name === "GoBack") {

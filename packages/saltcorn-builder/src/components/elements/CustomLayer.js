@@ -215,38 +215,47 @@ const CustomLayer = ({ children }) => {
           </span>
         )}
 
-        {isMouseOver && !isEditing && parentId && childIndex >= 0 && (
+        {(isMouseOver || selected) && !isEditing && parentId && childIndex >= 0 && (
           <span className="layer-move-buttons" style={{ display: "inline-flex", gap: 2, marginInlineStart: 4, flexShrink: 0 }}>
             {childIndex > 0 && (
-              <span
+              <button
+                type="button"
+                className="btn btn-link btn-sm p-0 text-body"
                 title="Move up"
-                style={{ cursor: "pointer", padding: "0 2px" }}
+                aria-label={`Move ${displayName} up`}
+                style={{ cursor: "pointer", padding: "0 2px", lineHeight: 1 }}
                 onClick={(e) => {
                   e.stopPropagation();
                   editorActions.move(id, parentId, childIndex - 1);
                 }}
                 onMouseDown={(e) => e.stopPropagation()}
               >
-                <FontAwesomeIcon icon={faArrowUp} fontSize={10} />
-              </span>
+                <FontAwesomeIcon icon={faArrowUp} fontSize={10} aria-hidden="true" />
+              </button>
             )}
             {childIndex >= 0 && childIndex < siblingCount - 1 && (
-              <span
+              <button
+                type="button"
+                className="btn btn-link btn-sm p-0 text-body"
                 title="Move down"
-                style={{ cursor: "pointer", padding: "0 2px" }}
+                aria-label={`Move ${displayName} down`}
+                style={{ cursor: "pointer", padding: "0 2px", lineHeight: 1 }}
                 onClick={(e) => {
                   e.stopPropagation();
                   editorActions.move(id, parentId, childIndex + 2);
                 }}
                 onMouseDown={(e) => e.stopPropagation()}
               >
-                <FontAwesomeIcon icon={faArrowDown} fontSize={10} />
-              </span>
+                <FontAwesomeIcon icon={faArrowDown} fontSize={10} aria-hidden="true" />
+              </button>
             )}
             {canMoveOut && (
-              <span
+              <button
+                type="button"
+                className="btn btn-link btn-sm p-0 text-body"
                 title="Move out of container"
-                style={{ cursor: "pointer", padding: "0 2px" }}
+                aria-label={`Move ${displayName} out of container`}
+                style={{ cursor: "pointer", padding: "0 2px", lineHeight: 1 }}
                 onClick={(e) => {
                   e.stopPropagation();
                   try {
@@ -263,14 +272,18 @@ const CustomLayer = ({ children }) => {
                 }}
                 onMouseDown={(e) => e.stopPropagation()}
               >
-                <FontAwesomeIcon icon={faLevelUpAlt} fontSize={10} />
-              </span>
+                <FontAwesomeIcon icon={faLevelUpAlt} fontSize={10} aria-hidden="true" />
+              </button>
             )}
           </span>
         )}
 
         {hasNodes && (
-          <span
+          <button
+            type="button"
+            className="btn btn-link btn-sm p-0 text-body"
+            aria-label={expanded ? `Collapse ${displayName}` : `Expand ${displayName}`}
+            aria-expanded={!!expanded}
             onClick={(e) => {
               e.stopPropagation();
               toggleLayer();
@@ -280,8 +293,9 @@ const CustomLayer = ({ children }) => {
               icon={expanded ? faChevronUp : faChevronDown}
               fontSize={14}
               className="float-end fa-lg"
+              aria-hidden="true"
             />
-          </span>
+          </button>
         )}
       </div>
 

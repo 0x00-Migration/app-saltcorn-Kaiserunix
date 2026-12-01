@@ -197,7 +197,7 @@ const InitNewElement = ({ nodekeys, savingState, setSavingState }) => {
   };
 
   const handlePageShow = (event) => {
-    if (event.persisted || window.performance?.navigation.type === 2)
+    if (event.persisted || window.performance?.navigation?.type === 2)
       reloadEntityContentFromServer();
   };
 
@@ -211,7 +211,7 @@ const InitNewElement = ({ nodekeys, savingState, setSavingState }) => {
   useEffect(() => {
     window.addEventListener("pageshow", handlePageShow);
     return () => {
-      document.removeEventListener("pageshow", handlePageShow);
+      window.removeEventListener("pageshow", handlePageShow);
     };
   }, [handlePageShow]);
 
@@ -300,9 +300,17 @@ const InitNewElement = ({ nodekeys, savingState, setSavingState }) => {
       });
   };
   useEffect(() => {
-    window.addEventListener("beforeunload", () => doSave(query, true));
-    window.addEventListener("blur", () => doSave(query));
-    window.addEventListener("pagehide", () => doSave(query));
+    const onBeforeUnload = () => doSave(query, true);
+    const onBlur = () => doSave(query);
+    const onPageHide = () => doSave(query);
+    window.addEventListener("beforeunload", onBeforeUnload);
+    window.addEventListener("blur", onBlur);
+    window.addEventListener("pagehide", onPageHide);
+    return () => {
+      window.removeEventListener("beforeunload", onBeforeUnload);
+      window.removeEventListener("blur", onBlur);
+      window.removeEventListener("pagehide", onPageHide);
+    };
   }, []);
   const throttledSave = useThrottle(() => {
     doSave(query);

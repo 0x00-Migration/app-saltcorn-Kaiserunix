@@ -167,6 +167,11 @@ const Text = ({
       ) : editable ? (
         <ErrorBoundary>
           <CKEditor
+            editorUrl={
+              typeof window !== "undefined" && window._sc_version_tag
+                ? `/static_assets/${window._sc_version_tag}/ckeditor/ckeditor.js`
+                : "/ckeditor/ckeditor.js"
+            }
             initData={text || ""}
             style={{ display: "inline" }}
             onChange={(e) => {
@@ -264,26 +269,44 @@ const TextSettings = () => {
           <label className="form-check-label">{t("Formula?")}</label>
         </div>
       )}
-     <label>{t("Text to display")}</label>
+      <label htmlFor={`text-content-${node.id}`}>{t("Text to display")}</label>
       {allowFormula && isFormula.text ? (
         <SingleLineEditor setProp={setProp} value={text} propKey="text" />
       ) : (
-        <ErrorBoundary>
-          <div className="border">
-            <CKEditor
-              key={node.id}
-              initData={text || ""}
-              onChange={(e) => {
-                if (e.editor) {
-                  const text = e.editor.getData();
-                  setProp((props) => (props.text = text));
+        <Fragment>
+          <textarea
+            id={`text-content-${node.id}`}
+            aria-label={t("Text to display")}
+            className="form-control form-control-sm mb-1"
+            rows={2}
+            value={text || ""}
+            onChange={(e) => {
+              const val = e.target.value;
+              setProp((props) => (props.text = val));
+            }}
+          />
+          <ErrorBoundary>
+            <div className="border">
+              <CKEditor
+                key={node.id}
+                editorUrl={
+                  typeof window !== "undefined" && window._sc_version_tag
+                    ? `/static_assets/${window._sc_version_tag}/ckeditor/ckeditor.js`
+                    : "/ckeditor/ckeditor.js"
                 }
-              }}
-              config={ckConfig}
-              type="inline"
-            />
-          </div>
-        </ErrorBoundary>
+                initData={text || ""}
+                onChange={(e) => {
+                  if (e.editor) {
+                    const text = e.editor.getData();
+                    setProp((props) => (props.text = text));
+                  }
+                }}
+                config={ckConfig}
+                type="inline"
+              />
+            </div>
+          </ErrorBoundary>
+        </Fragment>
       )}
       {mode === "edit" && (
         <Fragment>

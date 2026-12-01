@@ -143,9 +143,9 @@ const post_btn = (
                   : {
                       ...(ajax && confirm
                         ? {
-                            onclick: `if(confirm('${req.__("Are you sure?")}')) {${
+                            onclick: `scAcdeConfirm('${text_attr(req.__("Are you sure?"))}', ()=>{${
                               spinner ? "spin_action_link(this);" : ""
-                            }${buildButtonCallback(reload_on_done, reload_delay)}}`,
+                            }${buildButtonCallback(reload_on_done, reload_delay)}})`,
                           }
                         : {
                             ...(ajax
@@ -158,11 +158,11 @@ const post_btn = (
                               : {
                                   ...(confirm && spinner
                                     ? {
-                                        onclick: `if(confirm('${req.__("Are you sure?")}')){spin_action_link(this);return truel}else return false`,
+                                        onclick: `return scAcdeConfirmSubmit(this, event, '${text_attr(req.__("Are you sure?"))}', true)`,
                                       }
                                     : confirm
                                       ? {
-                                          onclick: `return confirm('${req.__("Are you sure?")}')`,
+                                          onclick: `return scAcdeConfirmSubmit(this, event, '${text_attr(req.__("Are you sure?"))}', false)`,
                                         }
                                       : {
                                           ...(spinner
@@ -238,9 +238,9 @@ const post_btn_noform = (
         csrfToken
       );
   const onclick = confirm
-    ? `if(confirm('${req.__("Are you sure?")}')) {${
+    ? `scAcdeConfirm('${text_attr(req.__("Are you sure?"))}', ()=>{${
         spinner ? "spin_action_link(this);" : ""
-      }${onClick ? `${onClick};` : ""}${jsCall}}`
+      }${onClick ? `${onClick};` : ""}${jsCall}})`
     : `${spinner ? "spin_action_link(this);" : ""}${
         onClick ? `${onClick};` : ""
       }${jsCall}`;
@@ -266,23 +266,26 @@ const post_btn_noform = (
  * @param what- Item
  * @returns return html form
  */
-const post_delete_btn = (href: string, req: Req, what?: string): string =>
-  form(
+const post_delete_btn = (href: string, req: Req, what?: string): string => {
+  const confirmMsg = what
+    ? req.__("Are you sure you want to delete %s?", what)
+    : req.__("Are you sure?");
+  const ariaLabel = what ? `Delete ${what}` : "Delete";
+  return form(
     { action: text(href), method: "post" },
     input({ type: "hidden", name: "_csrf", value: req.csrfToken() }),
     button(
       {
         type: "submit",
         class: "btn btn-danger btn-sm",
-        onclick: `return confirm('${
-          what
-            ? req.__("Are you sure you want to delete %s?", what)
-            : req.__("Are you sure?")
-        }')`,
+        "aria-label": text_attr(ariaLabel),
+        title: text_attr(ariaLabel),
+        onclick: `return scAcdeConfirmSubmit(this, event, '${text_attr(confirmMsg)}', false)`,
       },
-      i({ class: "fas fa-trash-alt" })
+      i({ class: "fas fa-trash-alt", "aria-hidden": "true" })
     )
   );
+};
 
 /**
  * @param href
@@ -313,19 +316,20 @@ const post_dropdown_item = (
       .join("")
   );
 
-  const confirmationScript = confirm
-    ? `if(confirm('${
-        what
-          ? req.__("Are you sure you want to delete %s?", what)
-          : req.__("Are you sure?")
-      }')) `
-    : "";
+  const confirmMsg = what
+    ? req.__("Are you sure you want to delete %s?", what)
+    : req.__("Are you sure?");
+  const onclickAction = confirm
+    ? `event.preventDefault();scAcdeConfirm('${text_attr(confirmMsg)}', ()=>{$('#${id}').submit()})`
+    : `event.preventDefault();$('#${id}').submit()`;
 
   return [
     a(
       {
         class: "dropdown-item",
-        onclick: `${confirmationScript}$('#${id}').submit()`,
+        href: "#",
+        role: "menuitem",
+        onclick: onclickAction,
       },
       s
     ),
@@ -363,8 +367,10 @@ const settingsDropdown = (id: string, elems: any): string =>
         "data-bs-toggle": "dropdown",
         "aria-haspopup": "true",
         "aria-expanded": "false",
+        "aria-label": `Actions menu (${id})`,
+        title: "Actions",
       },
-      i({ class: "fas fa-ellipsis-h" })
+      i({ class: "fas fa-ellipsis-h", "aria-hidden": "true" })
     ),
     div(
       {

@@ -316,23 +316,27 @@ const ViewSettings = () => {
         </Fragment>
       ) : (
         <div>
-          <label>View to {options.mode === "show" ? "embed" : "show"}</label>
-          {options.inJestTestingMode ? null : (
-            <Select
-              options={viewOptions}
-              value={selectedView}
-              className={builderSelectClassName("react-select view-selector")}
-              classNamePrefix="builder-select"
-              onChange={(e) => {
-                const target_value = e?.target?.value || e?.value;
-                setProp((prop) => {
-                  prop.view = target_value;
-                });
-              }}
-              menuPortalTarget={document.body}
-              styles={reactSelectStyles()}
-            ></Select>
-          )}
+          <label htmlFor={`view-select-${node_id}`}>
+            View to {options.mode === "show" ? "embed" : "show"}
+          </label>
+          <select
+            id={`view-select-${node_id}`}
+            aria-label={`View to ${options.mode === "show" ? "embed" : "show"}`}
+            className="form-select form-select-sm mb-1"
+            value={view || ""}
+            onChange={(e) => {
+              const target_value = e.target.value;
+              setProp((prop) => {
+                prop.view = target_value;
+              });
+            }}
+          >
+            {(viewOptions || []).map((opt, ix) => (
+              <option key={ix} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
         </div>
       )}
       {options.mode === "edit" &&
@@ -417,7 +421,6 @@ const ViewSettings = () => {
       {view ? (
         <a
           className="d-block mt-2"
-          target="_blank"
           href={`/viewedit/config/${viewname}`}
         >
           {t("Configure this view")}

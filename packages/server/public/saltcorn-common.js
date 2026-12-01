@@ -2746,18 +2746,38 @@ async function common_done(res, viewnameOrElem0, isWeb = true) {
           next.search ? next.search.substring(1) : undefined
         );
       } else parent.cordova.InAppBrowser.open(res.goto, "_system"); // TODO
-    } else if (res.target === "_blank") window.open(res.goto, "_blank").focus();
-    else {
+    } else if (res.target === "_blank") {
+      if (
+        typeof res.goto === "string" &&
+        (res.goto.startsWith("/") || res.goto.startsWith(window.location.origin + "/"))
+      ) {
+        if (typeof window.scAcdeNavigate === "function")
+          window.scAcdeNavigate(res.goto, { push: true });
+        else window.location.href = res.goto;
+      } else {
+        const opened = window.open(res.goto, "_blank");
+        if (opened && typeof opened.focus === "function") opened.focus();
+      }
+    } else {
       const prev = new URL(window.location.href);
       const next = new URL(res.goto, prev.origin);
-      window.location.href = res.goto;
       if (
         prev.origin === next.origin &&
-        prev.pathname === next.pathname &&
-        prev.searchParams.toString() === next.searchParams.toString() &&
-        next.hash !== prev.hash
-      )
-        location.reload();
+        typeof window.scAcdeNavigate === "function"
+      ) {
+        window.scAcdeNavigate(next.pathname + next.search + next.hash, {
+          push: true,
+        });
+      } else {
+        window.location.href = res.goto;
+        if (
+          prev.origin === next.origin &&
+          prev.pathname === next.pathname &&
+          prev.searchParams.toString() === next.searchParams.toString() &&
+          next.hash !== prev.hash
+        )
+          location.reload();
+      }
     }
   }
   if (res.resume_workflow) {
@@ -3606,7 +3626,7 @@ const subscribeHelper = (config, swReg) => {
 async function initPushNotify() {
   try {
     const webPushConfig = window.push_notify_cfg;
-    if (webPushConfig) {
+    if (webPushConfig && "serviceWorker" in navigator && navigator.serviceWorker) {
       const swReg = await navigator.serviceWorker.ready;
       await subscribeHelper(webPushConfig, swReg).handle();
     }

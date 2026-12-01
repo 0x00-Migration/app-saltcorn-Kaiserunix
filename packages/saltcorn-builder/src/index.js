@@ -74,6 +74,12 @@ function renderBuilder(id, options, layout, mode) {
   if (!container) return;
   const root = container.__scRoot || createRoot(container);
   container.__scRoot = root;
+  window.__scAcdeBeforeSwap = () => {
+    try {
+      root.unmount();
+    } catch (_e) {}
+    delete container.__scRoot;
+  };
   root.render(
     <Builder
       options={JSON.parse(decodeURIComponent(options))}

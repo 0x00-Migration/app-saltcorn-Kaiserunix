@@ -78,6 +78,7 @@ import { MessageList } from "./elements/MessageList";
 import { MessageForm } from "./elements/MessageForm";
 import { Page } from "./elements/Page";
 import CustomLayer from "./elements/CustomLayer";
+import { AccessibleComposer } from "./AccessibleComposer";
 
 const { Provider } = optionsCtx;
 
@@ -547,12 +548,18 @@ const SettingsPanel = ({ isEnlarged, setIsEnlarged }) => {
           )}
         </div>
         {setIsEnlarged && (
-          <FontAwesomeIcon
-            icon={isEnlarged ? faCaretSquareRight : faCaretSquareLeft}
-            className="fa-lg builder-expand-toggle-right"
+          <button
+            type="button"
+            className="btn btn-link btn-sm p-0 text-body builder-expand-toggle-right"
             onClick={() => setIsEnlarged(!isEnlarged)}
             title={isEnlarged ? t("Shrink") : t("Enlarge")}
-          />
+            aria-label={isEnlarged ? t("Shrink settings panel") : t("Enlarge settings panel")}
+          >
+            <FontAwesomeIcon
+              icon={isEnlarged ? faCaretSquareRight : faCaretSquareLeft}
+              className="fa-lg"
+            />
+          </button>
         )}
       </div>
       <div className="card-body p-2">
@@ -728,13 +735,16 @@ const DevicePreviewToolbar = ({ previewDevice, setPreviewDevice }) => {
       {devices.map(({ key, icon: Icon, label }) => (
         <button
           key={key}
+          type="button"
           className={`btn btn-sm ${
             previewDevice === key ? "btn-primary" : "btn-outline-secondary"
           } device-preview-btn`}
           onClick={() => setPreviewDevice(key)}
           title={label}
+          aria-label={`Preview ${label}`}
+          aria-pressed={previewDevice === key}
         >
-          <Icon size={16} />
+          <Icon size={16} aria-hidden="true" />
         </button>
       ))}
     </div>
@@ -757,22 +767,26 @@ const HistoryPanel = () => {
   return (
     <div className="d-flex gap-1">
       <button
+        type="button"
         className="btn btn-sm btn-secondary undo-builder"
         title={t("Undo")}
+        aria-label={t("Undo")}
         onClick={() => actions.history.undo()}
         disabled={!canUndo}
         style={!canUndo ? { opacity: 0.4, pointerEvents: "none" } : {}}
       >
-        <FontAwesomeIcon icon={faUndo} />
+        <FontAwesomeIcon icon={faUndo} aria-hidden="true" />
       </button>
       <button
+        type="button"
         className="btn btn-sm btn-secondary redo-builder"
         title={t("Redo")}
+        aria-label={t("Redo")}
         onClick={() => actions.history.redo()}
         disabled={!canRedo}
         style={!canRedo ? { opacity: 0.4, pointerEvents: "none" } : {}}
       >
-        <FontAwesomeIcon icon={faRedo} />
+        <FontAwesomeIcon icon={faRedo} aria-hidden="true" />
       </button>
     </div>
   );
@@ -837,8 +851,13 @@ const NextButton = ({ layout }) => {
     document.getElementById("scbuildform").submit();
   };
   return (
-    <button className="btn btn-sm btn-primary builder-save" onClick={onClick}>
-      {options.next_button_label || "Next"} &raquo;
+    <button
+      type="button"
+      className="btn btn-sm btn-primary builder-save"
+      aria-label={options.next_button_label || (options.mode === "page" ? "Save Page" : "Next")}
+      onClick={onClick}
+    >
+      {options.next_button_label || (options.mode === "page" ? "Save Page" : "Next")} &raquo;
     </button>
   );
 };
@@ -1040,18 +1059,22 @@ const Builder = ({ options, layout, mode }) => {
                     >
                       <div className="card-header p-2 d-flex justify-content-between">
                         <div>{t("Layers")}</div>
-                        <FontAwesomeIcon
-                          icon={
-                            isLeftEnlarged
-                              ? faCaretSquareLeft
-                              : faCaretSquareRight
-                          }
-                          className={
-                            "float-end fa-lg builder-expand-toggle-left"
-                          }
+                        <button
+                          type="button"
+                          className="btn btn-link btn-sm p-0 text-body float-end builder-expand-toggle-left"
                           onClick={() => setIsLeftEnlarged(!isLeftEnlarged)}
                           title={isLeftEnlarged ? t("Shrink") : t("Enlarge")}
-                        />
+                          aria-label={isLeftEnlarged ? t("Shrink toolbox") : t("Enlarge toolbox")}
+                        >
+                          <FontAwesomeIcon
+                            icon={
+                              isLeftEnlarged
+                                ? faCaretSquareLeft
+                                : faCaretSquareRight
+                            }
+                            className="fa-lg"
+                          />
+                        </button>
                       </div>
                       {showLayers && (
                         <div className="card-body p-0 builder-layers">
@@ -1070,6 +1093,7 @@ const Builder = ({ options, layout, mode }) => {
                       options.mode !== "list" ? "emptymsg" : ""
                     }`}
                   >
+                    <AccessibleComposer savingState={savingState} />
                     <div className="device-preview-scroll-area">
                       <div
                         className={`device-preview-canvas-wrapper ${
@@ -1097,15 +1121,18 @@ const Builder = ({ options, layout, mode }) => {
                       {document.getElementById("builder-header-actions") &&
                         createPortal(
                           <Fragment>
-                            <FontAwesomeIcon
-                              icon={faSave}
-                              className={savingState.isSaving ? "d-inline" : "d-none"}
-                            />
-                            <FontAwesomeIcon
-                              icon={faExclamationTriangle}
-                              color="#ff0033"
-                              className={savingState.error ? "d-inline" : "d-none"}
-                            />
+                            {savingState.isSaving && (
+                              <span role="status" className="small text-muted me-1">
+                                <FontAwesomeIcon icon={faSave} className="me-1" aria-hidden="true" />
+                                {t("Saving...")}
+                              </span>
+                            )}
+                            {savingState.error && (
+                              <span role="alert" className="small text-danger me-1">
+                                <FontAwesomeIcon icon={faExclamationTriangle} color="#ff0033" className="me-1" aria-hidden="true" />
+                                {t("Save failed")}
+                              </span>
+                            )}
                             <HistoryPanel />
                             {options.mode !== "list" && (
                               <DevicePreviewToolbar

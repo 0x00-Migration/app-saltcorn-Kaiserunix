@@ -1131,14 +1131,15 @@ function test_formula(tablename, stored) {
 }
 
 function create_new_folder(folder) {
-  const name = window.prompt("Name of the new folder");
-  if (name)
-    ajax_post(`/files/new-folder`, {
-      data: { name, folder },
-      success: (data) => {
-        location.reload();
-      },
-    });
+  window.scAcdePrompt("Name of the new folder", "", (name) => {
+    if (name && name.trim())
+      ajax_post(`/files/new-folder`, {
+        data: { name: name.trim(), folder },
+        success: (data) => {
+          location.reload();
+        },
+      });
+  });
 }
 
 function handle_upload_file_change(form) {
@@ -1291,15 +1292,15 @@ function build_mobile_app(button) {
 
   ajax_post("/admin/build-mobile-app/validate-synced-tables", {
     data: { synchedTables: params.synchedTables },
-    success: (data) => {
+    success: async (data) => {
       if (
         data.warnings &&
         data.warnings.length > 0 &&
-        !confirm(
+        !(await window.scAcdeConfirmAsync(
           "Warning: some tables referenced by synced tables are not synced:\n\n" +
             data.warnings.join("\n") +
             "\n\nDo you really want to continue?"
-        )
+        ))
       ) {
         return;
       }
@@ -1308,24 +1309,24 @@ function build_mobile_app(button) {
   });
 }
 
-function _do_build_mobile_app(button, params) {
+async function _do_build_mobile_app(button, params) {
   if (
     params.useDocker &&
     !window.capacitorBuilderAvailable &&
-    !confirm(
+    !(await window.scAcdeConfirmAsync(
       "Docker is selected but the Capacitor builder seems not to be installed. " +
         "Do you really want to continue?"
-    )
+    ))
   ) {
     return;
   }
   if (
     isSbadmin2 &&
-    !confirm(
+    !(await window.scAcdeConfirmAsync(
       "It seems you are using the standard sbadmin2 layout. " +
         "This layout is not optimized for mobile, consider using any-bootstrap-theme. " +
         "Do you really want to continue?"
-    )
+    ))
   ) {
     return;
   }
@@ -1334,11 +1335,11 @@ function _do_build_mobile_app(button, params) {
   );
   if (
     notSupportedPlugins.length > 0 &&
-    !confirm(
+    !(await window.scAcdeConfirmAsync(
       `It seems that the plugins '${notSupportedPlugins.join(
         ", "
       )}' are not ready for mobile. Do you really want to continue?`
-    )
+    ))
   ) {
     return;
   }
@@ -3378,7 +3379,7 @@ function entitiesListInit(config) {
       const msg = template.includes("%s")
         ? template.replace("%s", items.length)
         : template;
-      if (!window.confirm(msg)) return;
+      if (!(await window.scAcdeConfirmAsync(msg))) return;
       bulkDeleteBtn.disabled = true;
       try {
         const res = await fetch("/entities/bulk-delete", {

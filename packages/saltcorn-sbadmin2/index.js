@@ -411,6 +411,7 @@ const wrapIt = (headers, title, bodyAttr, rest, req) =>
     <!-- Custom styles for this template-->
     <link rel="stylesheet" href="${linkPrefix()}/public/sbadmin2${verstring}/sb-admin-2.min.css">
     ${req?.isRTL ? `<link rel="stylesheet" href="${linkPrefix()}/public/sbadmin2${verstring}/bootstrap.rtl.min.css">` : ""}
+    <script src="${safeSlash()}static_assets/${db.connectObj.version_tag}/acde-shims.js"></script>
     ${headersInHead(headers)}
     <title>${text(title)}</title>
   </head>
@@ -423,6 +424,7 @@ const wrapIt = (headers, title, bodyAttr, rest, req) =>
             <script src="${linkPrefix()}/public/sbadmin2${verstring}/jquery.easing.min.js"></script>
             <script src="${linkPrefix()}/public/sbadmin2${verstring}/sb-admin-2.min.js"></script>
     ${headersInBody(headers)}
+    <script src="${safeSlash()}static_assets/${db.connectObj.version_tag}/acde-actions.js"></script>
     </body>
   </html>`;
 
@@ -474,13 +476,14 @@ const authWrap = ({
           </div>
         </div>
       </div>
-      <div 
+      <div
         id="toasts-area"
         class="toast-container position-fixed p-2 top-0 ${
           isNode() ? "end-0" : "start-50"
-        }
-        style: "z-index: 9999;"
-        aria-live="polite" 
+        }"
+        style="z-index: 9999;"
+        role="status"
+        aria-live="polite"
         aria-atomic="true"
       >
         ${alerts.map((a) => toast(a.type, a.msg)).join("")}
@@ -523,19 +526,18 @@ const wrap = ({
       <div id="content-wrapper" class="d-flex flex-column" style="min-width:0;overflow-x:hidden;">
         <div id="content">
           <div id="page-inner-content" class="container-fluid px-2 sbadmin2-theme">
-            <div id="alerts-area">${/* deprecated */ ""}</div>
+            <div id="alerts-area" role="status" aria-live="polite">${/* deprecated */ ""}</div>
             <div>
               ${renderBody(title, body, role, req)}
-            <div>
+            </div>
           </div>
         </div>
       </div>
-      <div 
+      <div
         id="toasts-area"
-        class="toast-container position-fixed ${
-          isNode() ? "top-0 end-0 p-2" : "bottom-0 start-50 p-0"
-        } end-0 p-2"
-        style: "z-index: 9999; ${!isNode() ? "margin-bottom: 1.0rem" : ""}"
+        class="toast-container position-fixed bottom-0 end-0 p-2"
+        style="z-index: 9999;"
+        role="status"
         aria-live="polite"
         aria-atomic="true"
       >
@@ -554,16 +556,17 @@ const wrap = ({
  * @returns {string}
  */
 const exportRenderBody = ({ title, body, alerts, role, req }) =>
-  `<div id="alerts-area">${/* deprecated */ ""}</div>
-  <div >
-    ${renderBody(title, body, role, req)}
+  `<div id="alerts-area" role="status" aria-live="polite">${/* deprecated */ ""}</div>
   <div>
-  <div 
+    ${renderBody(title, body, role, req)}
+  </div>
+  <div
     id="toasts-area"
     class="toast-container position-fixed ${
       isNode() ? "top-0 end-0 p-2" : "bottom-0 start-50 p-0"
     }"
-    style: "z-index: 9999; ${!isNode() ? "margin-bottom: 1.0rem" : ""}"
+    style="z-index: 9999; ${!isNode() ? "margin-bottom: 1.0rem" : ""}"
+    role="status"
     aria-live="polite"
     aria-atomic="true"
   >

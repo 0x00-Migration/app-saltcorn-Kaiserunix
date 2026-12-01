@@ -146,15 +146,13 @@ const RenderNode = ({ render }) => {
   }, [isActive]);
 
   useEffect(() => {
-    document
-      .getElementById("builder-main-canvas")
-      .addEventListener("scroll", scroll);
+    const canvas = document.getElementById("builder-main-canvas");
+    if (canvas) canvas.addEventListener("scroll", scroll);
     document.addEventListener("scroll", scroll);
 
     return () => {
-      document
-        .getElementById("builder-main-canvas")
-        .removeEventListener("scroll", scroll);
+      const c = canvas || document.getElementById("builder-main-canvas");
+      if (c) c.removeEventListener("scroll", scroll);
       document.removeEventListener("scroll", scroll);
     };
   }, [scroll]);
@@ -175,9 +173,11 @@ const RenderNode = ({ render }) => {
       sibIx + 1
     );
   };
+  const canvasPortalTarget = document.querySelector("#builder-main-canvas");
    return (
      <>
-       {(isActive || isHover) &&
+       {canvasPortalTarget &&
+       (isActive || isHover) &&
        id !== "ROOT" &&
        !(name === "Column" && !isActive)
          ? ReactDOM.createPortal(
@@ -231,10 +231,10 @@ const RenderNode = ({ render }) => {
                   ]
                 : null}
             </div>,
-            document.querySelector("#builder-main-canvas")
+            canvasPortalTarget
           )
         : null}
-      {isActive && id !== "ROOT" && !getPos(dom).hasOwnBox
+      {canvasPortalTarget && isActive && id !== "ROOT" && !getPos(dom).hasOwnBox
         ? ReactDOM.createPortal(
             <div
               ref={borderRef}
@@ -249,7 +249,7 @@ const RenderNode = ({ render }) => {
                 zIndex: 1028,
               }}
             />,
-            document.querySelector("#builder-main-canvas")
+            canvasPortalTarget
           )
         : null}
       {render}
