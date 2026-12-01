@@ -1382,7 +1382,9 @@ router.get(
     const can_select_version = update_permitted && plugin_db.source === "npm";
     let pkgjson: any;
     if (mod.location && fs.existsSync(path.join(mod.location, "package.json")))
-      pkgjson = require(path.join(mod.location, "package.json"));
+      pkgjson = JSON.parse(
+        fs.readFileSync(path.join(mod.location, "package.json"), "utf8")
+      );
     const domId = `${removeNonWordChars(mod.name)}_store_version_btn`;
     const infoTable = table(
       tbody(
@@ -1597,13 +1599,15 @@ router.get(
     const plugin = (await Plugin.findOne({ name }))!;
     const versions = await Plugin.getEngineInfos(plugin, true);
 
+    let scVersion = "1.7.0-beta.5";
+    try {
+      scVersion = require("../../package.json").version || scVersion;
+    } catch {
+      // bundled under acdev
+    }
     await plugin.upgrade_version(
       ((p: Plugin, f: boolean) => Plugin.loadPlugin(p, f)) as any,
-      supportedVersion(
-        "latest",
-        versions,
-        require("../../package.json").version
-      ) || undefined
+      supportedVersion("latest", versions, scVersion) || undefined
     );
     req.flash("success", req.__(`Module up-to-date`));
 

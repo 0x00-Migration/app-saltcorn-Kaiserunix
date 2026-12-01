@@ -9,6 +9,8 @@ import {
 import fileUpload from "express-fileupload";
 import { v4 as uuidv4 } from "uuid";
 import fs from "fs";
+import os from "os";
+import path from "path";
 
 export default {
   /**
@@ -53,7 +55,10 @@ export default {
       fileUpload({
         useTempFiles: true,
         createParentPath: true,
-        tempFileDir: "/tmp/",
+        tempFileDir: path.join(
+          process.env.ACDE_APP_DATA || os.tmpdir(),
+          "tmp"
+        ),
         // set to true - if you want to have debug
         debug: getState().getConfig("file_upload_debug", false),
         //uriDecodeFileNames: true,

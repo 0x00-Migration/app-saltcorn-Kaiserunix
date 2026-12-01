@@ -26,7 +26,12 @@ import {
   get_latest_npm_version,
   get_saltcorn_npm_versions,
 } from "@saltcorn/data/models/config";
-const packagejson = require("../../package.json");
+let packagejson: any = { version: "1.7.0-beta.5", name: "@saltcorn/server" };
+try {
+  packagejson = require("../../package.json");
+} catch {
+  // bundled under acdev
+}
 import Trigger from "@saltcorn/data/models/trigger";
 import { fileUploadForm } from "../markup/forms.js";
 import {

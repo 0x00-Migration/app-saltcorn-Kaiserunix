@@ -50,6 +50,7 @@ if (!existing.includes(saltcornModules)) {
   (Module as any)._initPaths();
 }
 
+if (!process.env.ACDE_APP_ID) {
 try {
   const defaultRootFolderInit = envPaths("saltcorn", {
     suffix: "plugins",
@@ -80,6 +81,7 @@ try {
   }
 } catch {
   /* env-paths unavailable; symlink will be created by install() */
+}
 }
 
 /**
@@ -127,7 +129,18 @@ const npmInstallNeeded = (oldPckJSON: any, newPckJSON: any): boolean => {
   );
 };
 
-const defaultRootFolder = envPaths("saltcorn", { suffix: "plugins" }).data;
+const defaultRootFolder = process.env.ACDE_APP_DATA
+  ? join(process.env.ACDE_APP_DATA, "plugins")
+  : envPaths("saltcorn", { suffix: "plugins" }).data;
+
+type FixedPluginEntry = { plugin_module: any; location: string };
+const fixedPluginsRegistry: Record<string, FixedPluginEntry> = {};
+
+export const registerFixedPlugins = (
+  entries: Record<string, FixedPluginEntry>
+): void => {
+  Object.assign(fixedPluginsRegistry, entries);
+};
 
 // tracks plugins already installed in this process (master process only)
 const installedLocalPlugins = new Set<string>();
@@ -223,6 +236,16 @@ class PluginInstaller {
    */
   async install(preInstall = false): Promise<PluginLoaderResult> {
     getState()!.log(5, `loading plugin ${this.plugin.name}`);
+    const bundledFixed = fixedPluginsRegistry[this.plugin.location];
+    if (bundledFixed) {
+      return {
+        location: bundledFixed.location,
+        plugin_module: bundledFixed.plugin_module,
+        name: this.plugin.name,
+        loadedWithReload: false,
+        msgs: [],
+      };
+    }
     await this._ensurePluginsRootFolders();
     if (Plugin.is_fixed_plugin(this.plugin.location))
       return {

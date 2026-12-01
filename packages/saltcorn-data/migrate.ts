@@ -105,6 +105,14 @@ const getMigrationsInDB = async (): Promise<string[]> => {
  * @returns {Promise<void>}
  */
 // todo resolve database specific
+let bundledMigrations: Array<[string, MigrationContents]> | null = null;
+
+const setBundledMigrations = (
+  migs: Array<[string, MigrationContents]>
+): void => {
+  bundledMigrations = migs;
+};
+
 const migrate = async (schema0?: string, verbose?: boolean): Promise<void> => {
   const schema = schema0 || db.connectObj.default_schema;
   //console.log("migrating database schema %s", schema);
@@ -112,6 +120,39 @@ const migrate = async (schema0?: string, verbose?: boolean): Promise<void> => {
   //https://stackoverflow.com/questions/5364928/node-js-require-all-files-in-a-folder
   if (db.is_node) {
     const dbmigrations = new Set(await getMigrationsInDB());
+    const runOne = async (name: string, contents: MigrationContents) => {
+      if (dbmigrations.has(name)) return;
+      if (verbose)
+        process.stdout.write("Tenant " + schema0 + " running migration " + name);
+      await db.withTransaction(
+        async () => {
+          // include public so shared extensions installed there (e.g.
+          // uuid-ossp, pg_trgm) remain resolvable from the tenant schema -
+          // this SET persists on the pooled connection after the migration
+          if (db.supports_search_path)
+            await db.query(`SET search_path TO "${schema}", public;`);
+          await doMigrationStep(name, contents, schema);
+          if (verbose) console.log(".");
+        },
+        async (e: Error) => {
+          console.error(
+            `Tenant ${schema0} migration ${name} error:`,
+            e.message
+          );
+          if (process.env.ACDE_APP_ID) throw e;
+        }
+      );
+    };
+
+    if (bundledMigrations) {
+      for (const [name, contents] of bundledMigrations) {
+        if (!dbmigrations.has(name)) {
+          await runOne(name, contents);
+        }
+      }
+      return;
+    }
+
     const files = fs
       .readdirSync(path.join(__dirname, "migrations"))
       .filter(
@@ -123,30 +164,10 @@ const migrate = async (schema0?: string, verbose?: boolean): Promise<void> => {
       for (const file of files) {
         const name = file.replace(".js", "");
         if (!dbmigrations.has(name)) {
-          if (verbose)
-            process.stdout.write(
-              "Tenant " + schema0 + " running migration " + name
-            );
           const contents: MigrationContents = require(
             path.join(__dirname, "migrations", name)
           );
-          await db.withTransaction(
-            async () => {
-              // include public so shared extensions installed there (e.g.
-              // uuid-ossp, pg_trgm) remain resolvable from the tenant schema -
-              // this SET persists on the pooled connection after the migration
-              if (db.supports_search_path)
-                await db.query(`SET search_path TO "${schema}", public;`);
-              await doMigrationStep(name, contents, schema);
-              if (verbose) console.log(".");
-            },
-            async (e: Error) => {
-              console.error(
-                `Tenant ${schema0} migration ${name} error:`,
-                e.message
-              );
-            }
-          );
+          await runOne(name, contents);
         }
       }
     }
@@ -177,4 +198,9 @@ module.exports = { sql };
   console.log(fnm);
 };
 
-export { migrate, create_blank_migration, getMigrationsInDB };
+export {
+  migrate,
+  create_blank_migration,
+  getMigrationsInDB,
+  setBundledMigrations,
+};

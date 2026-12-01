@@ -48,7 +48,8 @@ import { I18n } from "i18n";
 import { h1 } from "@saltcorn/markup/tags";
 import Trigger from "@saltcorn/data/models/trigger";
 import s3storage from "./s3storage.js";
-import { Strategy as TotpStrategy } from "passport-totp";
+import TotpStrategy from "passport-totp/lib/strategy.js";
+import cookieParser from "cookie-parser";
 import cors from "cors";
 import api from "./routes/api.js";
 import scapi from "./routes/scapi.js";
@@ -57,6 +58,10 @@ import PluginRoutesHandler from "./plugin_routes_handler.js";
 import compression from "compression";
 
 const locales = Object.keys(available_languages);
+let _bundledLocales = null;
+export const setBundledLocales = (catalog) => {
+  _bundledLocales = catalog;
+};
 
 // Fixed origins the mobile app's WebView loads its content from - the same
 // for every build, so it's safe to grant them credentialed CORS.
@@ -65,6 +70,7 @@ const locales = Object.keys(available_languages);
 const MOBILE_APP_ORIGINS = new Set([
   "https://localhost", // Android
   "saltcornmobileapp://localhost", // iOS
+  "http://acde.local", // Dopame OS same-origin app renderer
 ]);
 
 const disabledCsurf = (req, res, next) => {
@@ -115,33 +121,43 @@ const getApp = async (opts = {}) => {
     "cross_domain_iframe",
     false
   );
+  const isAcde = !!process.env.ACDE_APP_ID;
   app.set("query parser", "extended");
-  if (getState().getConfig("force_secure_cookies", false))
+  if (!isAcde && getState().getConfig("force_secure_cookies", false))
     app.set("trust proxy", 1);
 
-  const helmetOptions = {
-    contentSecurityPolicy: {
-      directives: {
-        defaultSrc: ["'self'"],
-        connectSrc: ["'self'", "data:"],
-        scriptSrc: ["'self'", "'unsafe-inline'", "'unsafe-eval'"],
-        "script-src-attr": ["'self'", "'unsafe-inline'", "'unsafe-eval'"],
-        styleSrc: [
-          "'self'",
-          "https://fonts.googleapis.com",
-          "https://fonts.gstatic.com",
-          "'unsafe-inline'",
-        ],
-        imgSrc: ["'self'", "data:"],
-        fontSrc: ["'self'", "data:", "https://fonts.gstatic.com"],
-        "form-action": ["'self'", "javascript:"],
-      },
-    },
-    referrerPolicy: {
-      policy: ["same-origin"],
-    },
-  };
+  const helmetOptions = isAcde
+    ? {
+        contentSecurityPolicy: false,
+        hsts: false,
+        crossOriginOpenerPolicy: false,
+        originAgentCluster: false,
+        referrerPolicy: { policy: ["same-origin"] },
+      }
+    : {
+        contentSecurityPolicy: {
+          directives: {
+            defaultSrc: ["'self'"],
+            connectSrc: ["'self'", "data:"],
+            scriptSrc: ["'self'", "'unsafe-inline'", "'unsafe-eval'"],
+            "script-src-attr": ["'self'", "'unsafe-inline'", "'unsafe-eval'"],
+            styleSrc: [
+              "'self'",
+              "https://fonts.googleapis.com",
+              "https://fonts.gstatic.com",
+              "'unsafe-inline'",
+            ],
+            imgSrc: ["'self'", "data:"],
+            fontSrc: ["'self'", "data:", "https://fonts.gstatic.com"],
+            "form-action": ["'self'", "javascript:"],
+          },
+        },
+        referrerPolicy: {
+          policy: ["same-origin"],
+        },
+      };
   if (
+    !isAcde &&
     getState().getConfig("content_security_policy", "Disabled") === "Disabled"
   )
     helmetOptions.contentSecurityPolicy = false;
@@ -188,13 +204,13 @@ const getApp = async (opts = {}) => {
   );
 
   // cookies
-  app.use(require("cookie-parser")());
+  app.use(cookieParser());
 
   // i18n configuration
 
   let i18n;
 
-  if (getState().getConfig("development_mode")) {
+  if (!_bundledLocales && getState().getConfig("development_mode")) {
     // i18n configuration
     i18n = new I18n({
       locales,
@@ -205,7 +221,15 @@ const getApp = async (opts = {}) => {
   } else {
     const staticCatalog = {};
     for (const locale of locales) {
-      staticCatalog[locale] = require(`../locales/${locale}.json`);
+      if (_bundledLocales && _bundledLocales[locale]) {
+        staticCatalog[locale] = { ..._bundledLocales[locale] };
+      } else {
+        try {
+          staticCatalog[locale] = require(`../locales/${locale}.json`);
+        } catch {
+          staticCatalog[locale] = {};
+        }
+      }
     }
 
     for (const [nm, loc] of Object.entries(getState().plugin_locations))
@@ -257,12 +281,18 @@ const getApp = async (opts = {}) => {
   app.use(flash());
 
   //static serving
+  const acdeWebRoot = process.env.ACDE_WEB_ROOT;
+  const acdeStaticDir = acdeWebRoot ? path.join(acdeWebRoot, "static") : null;
+  const useAcdeStatic = !!(acdeStaticDir && fs.existsSync(acdeStaticDir));
 
   //legacy
   app.use(
-    express.static(path.join(__dirname, "..", "public"), {
-      maxAge: 1000 * 60 * 60 * 24,
-    })
+    express.static(
+      useAcdeStatic ? acdeStaticDir : path.join(__dirname, "..", "public"),
+      {
+        maxAge: 1000 * 60 * 60 * 24,
+      }
+    )
   );
 
   if (process.env.SALTCORN_SERVE_ADDITIONAL_DIR)
@@ -282,41 +312,52 @@ const getApp = async (opts = {}) => {
     );
   }
 
-  app.use(
-    `/static_assets/${version_tag}`,
-    express.static(path.join(__dirname, "..", "public"), {
-      maxAge: "100d",
-    })
-  );
-  app.use(
-    `/static_assets/${version_tag}`,
-    express.static(
-      path.dirname(require.resolve("@saltcorn/builder/package.json")) + "/dist",
-      {
+  if (useAcdeStatic) {
+    app.use(
+      `/static_assets/${version_tag}`,
+      express.static(acdeStaticDir, {
         maxAge: "100d",
-      }
-    )
-  );
-  app.use(
-    `/static_assets/${version_tag}`,
-    express.static(
-      path.dirname(require.resolve("@saltcorn/workflow-editor/package.json")) +
-        "/dist",
-      {
+      })
+    );
+  } else {
+    app.use(
+      `/static_assets/${version_tag}`,
+      express.static(path.join(__dirname, "..", "public"), {
         maxAge: "100d",
-      }
-    )
-  );
-  app.use(
-    `/static_assets/${version_tag}`,
-    express.static(
-      path.dirname(require.resolve("@saltcorn/filemanager/package.json")) +
-        "/public/build",
-      {
-        maxAge: "100d",
-      }
-    )
-  );
+      })
+    );
+    app.use(
+      `/static_assets/${version_tag}`,
+      express.static(
+        path.dirname(require.resolve("@saltcorn/builder/package.json")) +
+          "/dist",
+        {
+          maxAge: "100d",
+        }
+      )
+    );
+    app.use(
+      `/static_assets/${version_tag}`,
+      express.static(
+        path.dirname(
+          require.resolve("@saltcorn/workflow-editor/package.json")
+        ) + "/dist",
+        {
+          maxAge: "100d",
+        }
+      )
+    );
+    app.use(
+      `/static_assets/${version_tag}`,
+      express.static(
+        path.dirname(require.resolve("@saltcorn/filemanager/package.json")) +
+          "/public/build",
+        {
+          maxAge: "100d",
+        }
+      )
+    );
+  }
 
   passport.use(
     "local",
@@ -399,7 +440,7 @@ const getApp = async (opts = {}) => {
       req.mobileCrossOrigin = MOBILE_APP_ORIGINS.has(
         (req.headers.origin || "").toLowerCase()
       );
-      if (req.mobileCrossOrigin && req.session?.cookie) {
+      if (!isAcde && req.mobileCrossOrigin && req.session?.cookie) {
         req.session.cookie.sameSite = "none";
         req.session.cookie.secure = true;
       }
@@ -545,8 +586,9 @@ Sitemap: ${base}sitemap.xml
     res.status(404).sendWrap(req.__("Not found"), h1(req.__("Page not found")));
   });
 
-  //prevent prototype pollution
-  delete Object.prototype.__proto__;
+  //prevent prototype pollution (skip on Bun: Bun's internal node:events reads this.__proto__)
+  if (!process.versions?.bun) delete Object.prototype.__proto__;
   return app;
 };
+export { getSessionStore };
 export default getApp;

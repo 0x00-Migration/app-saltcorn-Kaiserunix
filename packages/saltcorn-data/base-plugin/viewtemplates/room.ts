@@ -559,11 +559,10 @@ const transformForm = async ({ form, table, req, res, viewname }: { form: GenObj
         );
         if ((url as any).javascript) {
           //redo to include dynamic row
-          const confirmStr = segment.confirm
-            ? `if(confirm('Are you sure?'))`
-            : "";
-
-          (url as any).javascript = `${confirmStr}view_post(this, 'run_action', {rndid:'${segment.rndid}', ...get_form_record(this)});`;
+          const actionCall = `view_post(this, 'run_action', {rndid:'${segment.rndid}', ...get_form_record(this)});`;
+          (url as any).javascript = segment.confirm
+            ? `(function(el){window.scAcdeConfirm('Are you sure?').then(function(ok){if(ok)view_post(el, 'run_action', {rndid:'${segment.rndid}', ...get_form_record(el)});});})(this);`
+            : actionCall;
         }
         segment.action_link = action_link(url, req, segment as any);
       }

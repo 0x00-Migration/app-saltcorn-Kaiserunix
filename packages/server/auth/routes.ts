@@ -133,8 +133,9 @@ const ipLimiter = rateLimit({
   // TBD create config parameter
   windowMs: 60 * 60 * 1000, // 60 minutes
   max: 100, // limit each IP to 100 requests per windowMs
+  keyGenerator: (req: any) => req.ip || req.socket?.remoteAddress || "127.0.0.1",
   handler,
-  validate: { trustProxy: false },
+  validate: false,
 });
 
 const userLimiter = rateLimit({
@@ -143,16 +144,16 @@ const userLimiter = rateLimit({
   max: 5, // limit each IP to 100 requests per windowMs
   keyGenerator: (req: any) => userIdKey(req.body || {}),
   handler,
-  validate: { trustProxy: false },
+  validate: false,
 });
 
 const pendingUserLimiter = rateLimit({
   // TBD create config parameter
   windowMs: 5 * 60 * 1000, // 5 minutes
   max: 5, // limit each IP to 100 requests per windowMs
-  keyGenerator: (req: any) => req.user?.pending_user?.id,
+  keyGenerator: (req: any) => req.user?.pending_user?.id || "pending",
   handler,
-  validate: { trustProxy: false },
+  validate: false,
 });
 
 /**
@@ -444,7 +445,7 @@ const loginWithSession = async (
           return;
         }
         // see the matching note in the /login-with/session route
-        if (req.mobileCrossOrigin && req.session?.cookie) {
+        if (!process.env.ACDE_APP_ID && req.mobileCrossOrigin && req.session?.cookie) {
           req.session.cookie.sameSite = "none";
           req.session.cookie.secure = true;
         }
@@ -1427,7 +1428,7 @@ router.post(
     failureFlash: true,
   }),
   error_catcher(async (req: Req, res: Res) => {
-    ipLimiter.resetKey(req.ip);
+    ipLimiter.resetKey(req.ip || req.socket?.remoteAddress || "127.0.0.1");
     userLimiter.resetKey(userIdKey(req.body || {}));
     if (req.user!.pending_user) {
       res.redirect("/auth/twofa/login/totp");
@@ -1550,11 +1551,11 @@ router.post(
         if (loginErr) return next(loginErr);
         // req.login() regenerates the session, undoing app.js's cookie
         // override - reapply it, but only for genuinely cross-origin requests.
-        if (req.mobileCrossOrigin && req.session?.cookie) {
+        if (!process.env.ACDE_APP_ID && req.mobileCrossOrigin && req.session?.cookie) {
           req.session.cookie.sameSite = "none";
           req.session.cookie.secure = true;
         }
-        ipLimiter.resetKey(req.ip);
+        ipLimiter.resetKey(req.ip || req.socket?.remoteAddress || "127.0.0.1");
         userLimiter.resetKey(userIdKey(req.body || {}));
         res.json({ success: true, user });
       });
@@ -1589,11 +1590,11 @@ router.post(
         return;
       }
       // see the matching note in the /login-with/session route
-      if (req.mobileCrossOrigin && req.session?.cookie) {
+      if (!process.env.ACDE_APP_ID && req.mobileCrossOrigin && req.session?.cookie) {
         req.session.cookie.sameSite = "none";
         req.session.cookie.secure = true;
       }
-      ipLimiter.resetKey(req.ip);
+      ipLimiter.resetKey(req.ip || req.socket?.remoteAddress || "127.0.0.1");
       res.json({ success: true, user: user.session_object });
     });
   })

@@ -9,7 +9,7 @@ import { Relation, RelationType } from "@saltcorn/common-code";
 import PageGroup from "../../models/page_group.js";
 import FieldRepeat from "../../models/fieldrepeat.js";
 import Library from "../../models/library.js";
-import Pkg from "buffer/index.js";
+import Pkg from "buffer";
 import Field from "../../models/field.js";
 import Table from "../../models/table.js";
 import User from "../../models/user.js";
@@ -2350,7 +2350,7 @@ export default {
           (filename && File.nameToMimeType(filename)) ||
           "application/octet-stream";
       }
-      const buffer = Pkg.Buffer.from(allData, encoding);
+      const buffer = Pkg.Buffer.from(allData, encoding as any);
       const filename1 = filename || "file";
 
       const existing_file = await File.findOne(filename1);

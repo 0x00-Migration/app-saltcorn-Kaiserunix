@@ -58,7 +58,7 @@ import ModelInstance from "@saltcorn/data/models/model_instance";
 import EventLog from "@saltcorn/data/models/eventlog";
 import path from "path";
 
-import SftpClient from "ssh2-sftp-client";
+// ssh2-sftp-client removed for Dopame OS (avoids ssh2/cpu-features nan native addon)
 import { CodePagePack } from "@saltcorn/types/base_types";
 import os from "os";
 import semver from "semver";
@@ -1021,20 +1021,10 @@ const auto_backup_now_tenant = async (state: any) => {
       );
       const retain_dir = state.getConfig("auto_backup_retain_local_directory");
 
-      const upload = async (body: Readable) => {
-        const sftp = new SftpClient();
-        await sftp.connect({
-          host: state.getConfig("auto_backup_server"),
-          port: state.getConfig("auto_backup_port"),
-          username: state.getConfig("auto_backup_username"),
-          password: state.getConfig("auto_backup_password"),
-        });
-        try {
-          const putres = await sftp.put(body, remote);
-          state.log(6, `SFTP Put response: ${putres}`);
-        } finally {
-          await sftp.end();
-        }
+      const upload = async (_body: Readable) => {
+        throw new Error(
+          "SFTP auto-backup is not available in the standalone Dopame OS build."
+        );
       };
 
       if (retain_dir) {

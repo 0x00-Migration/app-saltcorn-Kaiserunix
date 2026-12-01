@@ -112,7 +112,12 @@ import {
   config_fields_form,
   save_config_from_form,
 } from "../markup/admin.js";
-const packagejson = require("../../package.json");
+let packagejson: any = { version: "1.7.0-beta.5", name: "@saltcorn/server" };
+try {
+  packagejson = require("../../package.json");
+} catch {
+  // bundled under acdev
+}
 import Form from "@saltcorn/data/models/form";
 import { get_latest_npm_version } from "@saltcorn/data/models/config";
 import { getMailTransport, getOauth2Client } from "@saltcorn/data/models/email";
@@ -1663,7 +1668,7 @@ const snapshotForm = (req: Req) =>
         id: "btnSnapNow",
         class: "btn btn-outline-secondary",
         onclick:
-          "ajax_post('/admin/snapshot-now/'+prompt('Name of snapshot (optional)'))",
+          "window.scAcdePrompt('Name of snapshot (optional)').then(function(v){if(v!==null)ajax_post('/admin/snapshot-now/'+encodeURIComponent(v))})",
       },
     ],
     fields: [
@@ -6052,7 +6057,7 @@ admin_config_route({
                 button(
                   {
                     class: "btn btn-secondary btn-sm d-block mt-2",
-                    onclick: `location.href='/admin/edit-codepage/'+prompt('Name of the new page')`,
+                    onclick: `window.scAcdePrompt('Name of the new page').then(function(v){if(v)location.href='/admin/edit-codepage/'+encodeURIComponent(v)})`,
                   },
                   i({ class: "fas fa-plus me-1" }),
                   "Add page"
@@ -6144,21 +6149,18 @@ async function refreshSystemCache(entities?: "codepages" | "tables" | "views" | 
 
     const cachedTableNames = getState()!.tables.map((t: any) => `"${t.name}"`);
 
+    const tsdeclsDir = process.env.ACDE_WEB_ROOT
+      ? path.join(process.env.ACDE_WEB_ROOT, "tsdecls")
+      : path.join(__dirname, "..", "..", "routes", "tsdecls");
     const dsPaths = [
-      path.join(__dirname, "..", "..", "routes", "tsdecls/lib.es5.d.ts"),
-      path.join(__dirname, "..", "..", "routes", "tsdecls/es2015.core.d.ts"),
-      path.join(
-        __dirname,
-        "..",
-        "..",
-        "routes",
-        "tsdecls/es2015.collection.d.ts"
-      ),
-      path.join(__dirname, "..", "..", "routes", "tsdecls/es2015.promise.d.ts"),
-      path.join(__dirname, "..", "..", "routes", "tsdecls/es2017.object.d.ts"),
-      path.join(__dirname, "..", "..", "routes", "tsdecls/es2017.string.d.ts"),
-      path.join(__dirname, "..", "..", "routes", "tsdecls/es2019.object.d.ts"),
-      path.join(__dirname, "..", "..", "routes", "tsdecls/assert.d.ts"),
+      path.join(tsdeclsDir, "lib.es5.d.ts"),
+      path.join(tsdeclsDir, "es2015.core.d.ts"),
+      path.join(tsdeclsDir, "es2015.collection.d.ts"),
+      path.join(tsdeclsDir, "es2015.promise.d.ts"),
+      path.join(tsdeclsDir, "es2017.object.d.ts"),
+      path.join(tsdeclsDir, "es2017.string.d.ts"),
+      path.join(tsdeclsDir, "es2019.object.d.ts"),
+      path.join(tsdeclsDir, "assert.d.ts"),
       path.join(dbCommonModulePath, "/dbtypes.d.ts"),
       path.join(dataModulePath, "/models/table.d.ts"),
       path.join(dataModulePath, "/models/user.d.ts"),
@@ -6166,6 +6168,7 @@ async function refreshSystemCache(entities?: "codepages" | "tables" | "views" | 
     ];
 
     for (const dsPath of dsPaths) {
+      if (!fs.existsSync(dsPath)) continue;
       const fileContents = await fs.promises.readFile(dsPath, {
         encoding: "utf-8",
       });
@@ -6409,9 +6412,9 @@ router.get(
           renderForm(form, req.csrfToken()),
           a(
             {
-              href: `javascript:if(confirm('Are you sure you would like to delete this code page?'))ajax_post('/admin/delete-codepage/${encodeURIComponent(
+              href: `javascript:window.scAcdeConfirm('Are you sure you would like to delete this code page?').then(function(ok){if(ok)ajax_post('/admin/delete-codepage/${encodeURIComponent(
                 name
-              )}')`,
+              )}')})`,
               class: "me-1 text-danger",
             },
             req.__("Delete code page")
@@ -6627,7 +6630,7 @@ admin_config_route({
                 id: "generate-vapid-keys-btn",
                 class: "btn btn-primary d-none",
                 onclick:
-                  "if (confirm('Are you sure? The old keys will be lost, and existing subscriptions will be deleted.')) ajax_post_btn('/notifications/generate-vapid-keys', true)",
+                  "window.scAcdeConfirm('Are you sure? The old keys will be lost, and existing subscriptions will be deleted.').then(function(ok){if(ok)ajax_post_btn('/notifications/generate-vapid-keys', true)})",
               },
               "Generate VAPID keys"
             ) +

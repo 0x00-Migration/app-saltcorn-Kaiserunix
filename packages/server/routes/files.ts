@@ -448,7 +448,8 @@ router.get(
       ) {
         // jsdom is heavy to load (~130ms) and only needed for svg/mathml
         // sanitization, so require it lazily rather than at module load.
-        const { JSDOM } = require("jsdom");
+        // @ts-ignore
+        const { JSDOM } = await import("jsdom");
         const window = new JSDOM("").window;
         const DOMPurify = createDOMPurify(window);
         const contents = await fs.promises.readFile(file.location, "utf-8");
@@ -514,7 +515,8 @@ router.get(
       ) {
         // jsdom is heavy to load (~130ms) and only needed for svg/mathml
         // sanitization, so require it lazily rather than at module load.
-        const { JSDOM } = require("jsdom");
+        // @ts-ignore
+        const { JSDOM } = await import("jsdom");
         const window = new JSDOM("").window;
         const DOMPurify = createDOMPurify(window);
         const contents = await fs.promises.readFile(file.location, "utf-8");

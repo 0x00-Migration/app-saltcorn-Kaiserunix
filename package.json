@@ -1,14 +1,62 @@
 {
-  "name": "my-app",
+  "name": "saltcorn-dopame",
   "private": true,
   "type": "module",
+  "packageManager": "bun@1.4.5",
+  "workspaces": [
+    "./packages/*"
+  ],
   "scripts": {
+    "postinstall": "bun scripts/prepare.mjs",
+    "prepare:assets": "bun scripts/prepare.mjs --assets-only",
+    "build:tsc": "bun scripts/prepare.mjs",
     "dev": "acdev dev",
     "build": "acdev build",
-    "check": "acdev check"
+    "check": "acdev check --platform linux",
+    "test": "acdev test"
+  },
+  "dependencies": {
+    "@saltcorn/base-plugin": "1.7.0-beta.5",
+    "@saltcorn/data": "1.7.0-beta.5",
+    "@saltcorn/plugins-loader": "1.7.0-beta.5",
+    "@saltcorn/sbadmin2": "1.7.0-beta.5",
+    "@saltcorn/server": "1.7.0-beta.5",
+    "@saltcorn/sqlite": "1.7.0-beta.5",
+    "mobile-drag-drop": "^3.0.0-rc.0",
+    "passport": "^0.7.0",
+    "socket.io": "4.8.1"
   },
   "devDependencies": {
-    "@acde/api": "https://pkgs.dopame.ai/acdev/0.1.3/acde-api-0.1.3.tar.gz"
+    "@acde/api": "https://pkgs.dopame.ai/acdev/0.1.3/acde-api-0.1.3.tar.gz",
+    "@types/react": "^18.2.0",
+    "@types/react-dom": "^18.2.0",
+    "fs-extra": "11.3.5",
+    "minipass": "3.1.6",
+    "react": "18.2.0",
+    "react-dom": "18.2.0",
+    "react-test-renderer": "18.2.0",
+    "typescript": "5.9.2",
+    "webpack": "5.97.1",
+    "webpack-cli": "6.0.1"
   },
-  "packageManager": "bun@1.4.5"
+  "overrides": {
+    "webpack": "5.97.1",
+    "webpack-cli": "6.0.1",
+    "fs-extra": "11.3.5",
+    "immer": "9.0.21",
+    "undici": "7.12.0",
+    "glob": ">=9.3.5",
+    "parse5": "7.2.1",
+    "parse5-htmlparser2-tree-adapter": "7.0.0",
+    "typescript": "5.9.2",
+    "react": "18.2.0",
+    "react-dom": "18.2.0",
+    "react-test-renderer": "18.2.0",
+    "express": "^5.0.1",
+    "react-transition-group": "4.4.5",
+    "tough-cookie": "4.1.4",
+    "@types/tough-cookie": "4.0.5",
+    "ajv": "^8.18.0",
+    "tar": "^7.5.22"
+  }
 }

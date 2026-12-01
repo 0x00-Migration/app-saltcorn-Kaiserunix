@@ -9,7 +9,6 @@ import { asyncMap } from "../utils.js";
 import { getState, getAllTenants } from "../db/state.js";
 import path from "path";
 import fs from "fs";
-import fsx from "fs-extended-attributes";
 import Field from "./field.js";
 import Table from "./table.js";
 import db from "../db/index.js";
@@ -49,16 +48,51 @@ declare let window: any;
 
 const ABSOLUTE_URL_RE = /^[a-zA-Z][a-zA-Z\d+\-.]*:\/\//;
 
+// Pure-JS sidecar xattr store (replaces native fs-extended-attributes addon for Bun/Dopame OS portability)
+let _xattrCache: Record<string, Record<string, string>> | null = null;
+function _xattrStorePath(): string {
+  const root = db.connectObj?.file_store || process.env.ACDE_APP_DATA || process.cwd();
+  return path.join(root, ".saltcorn-xattrs.json");
+}
+function _loadXattrs(): Record<string, Record<string, string>> {
+  if (_xattrCache) return _xattrCache;
+  try {
+    const p = _xattrStorePath();
+    if (fs.existsSync(p)) {
+      _xattrCache = JSON.parse(fs.readFileSync(p, "utf8")) || {};
+      return _xattrCache!;
+    }
+  } catch {
+    // ignore corrupt/unreadable sidecar
+  }
+  _xattrCache = {};
+  return _xattrCache;
+}
+function _saveXattrs(data: Record<string, Record<string, string>>): void {
+  try {
+    const p = _xattrStorePath();
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    const tmp = `${p}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(data), "utf8");
+    fs.renameSync(tmp, p);
+  } catch {
+    // non-fatal
+  }
+}
 function xattr_set(fp: string, attrName: string, value: string): Promise<void> {
-  return new Promise((resolve) => fsx.set(fp, attrName, value, resolve));
+  const data = _loadXattrs();
+  const key = path.resolve(fp);
+  if (!data[key]) data[key] = {};
+  data[key][attrName] = String(value);
+  _saveXattrs(data);
+  return Promise.resolve();
 }
 function xattr_get(fp: string, attrName: string): Promise<string> {
-  return new Promise((resolve, reject) =>
-    fsx.get(fp, attrName, (err: string | null, attrBuf: Buffer) => {
-      if (err) reject(err);
-      else resolve(attrBuf?.toString?.("utf8"));
-    })
-  );
+  const data = _loadXattrs();
+  const key = path.resolve(fp);
+  const val = data[key]?.[attrName];
+  if (typeof val === "string") return Promise.resolve(val);
+  return Promise.reject(new Error(`xattr ${attrName} not set for ${fp}`));
 }
 
 const dirCache: Record<string, File[] | null | "building"> = {};

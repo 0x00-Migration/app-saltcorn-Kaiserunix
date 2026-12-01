@@ -36,12 +36,22 @@ import {
 } from "../utils.js";
 import EventLog from "./eventlog.js";
 
-let packagejson: any = null;
+let packagejson: any = { version: "1.7.0-beta.5" };
 try {
   packagejson = require("../package.json");
 } catch (error: any) {
-  packagejson = require("../../package.json");
+  try {
+    packagejson = require("../../package.json");
+  } catch {
+    // bundled under acdev
+  }
 }
+
+const bundledFixedPlugins: Record<
+  string,
+  { plugin_module: any; location: string }
+> = {};
+let bundledPluginInstaller: any = null;
 
 /**
  * Plugin Class
@@ -353,6 +363,16 @@ class Plugin implements AbstractPlugin {
     return ["@saltcorn/base-plugin", "@saltcorn/sbadmin2"].includes(name);
   }
 
+  static registerFixedPlugins(
+    entries: Record<string, { plugin_module: any; location: string }>
+  ): void {
+    Object.assign(bundledFixedPlugins, entries);
+  }
+
+  static setPluginInstaller(installer: any): void {
+    bundledPluginInstaller = installer;
+  }
+
   /**
    * Check whether a plugin may be installed or loaded on the current tenant.
    * The root tenant may use any plugin. Subdomain tenants may only use:
@@ -539,16 +559,30 @@ class Plugin implements AbstractPlugin {
         getRootState().getConfig("pre_installed_module_infos", [])
       );
 
-    // plugin_installer (CJS) require()s @saltcorn/data/models/plugin at load, so
-    // require it lazily here to avoid a require()-in-cycle at module load.
-    const PluginInstaller = require("@saltcorn/plugins-loader/plugin_installer.js");
-    const loader = new PluginInstaller(plugin, {
-      scVersion: packagejson.version,
-      envVars: { PUPPETEER_SKIP_DOWNLOAD: true },
-      reloadModule,
-      force,
-    });
-    const res = await loader.install();
+    // Short-circuit bundled fixed plugins offline (zero require.resolve / npm install)
+    const fixedEntry = bundledFixedPlugins[plugin.location];
+    let res: any;
+    let loader: any = null;
+    if (fixedEntry) {
+      res = {
+        location: fixedEntry.location,
+        plugin_module: fixedEntry.plugin_module,
+        name: plugin.name,
+        loadedWithReload: false,
+        msgs: [],
+      };
+    } else {
+      const PluginInstaller =
+        bundledPluginInstaller ||
+        require("@saltcorn/plugins-loader/plugin_installer.js");
+      loader = new PluginInstaller(plugin, {
+        scVersion: packagejson.version,
+        envVars: { PUPPETEER_SKIP_DOWNLOAD: true },
+        reloadModule,
+        force,
+      });
+      res = await loader.install();
+    }
     const configuration =
       typeof plugin.configuration === "string"
         ? JSON.parse(plugin.configuration)
@@ -566,7 +600,7 @@ class Plugin implements AbstractPlugin {
         3,
         `Error loading plugin ${plugin.name}: ${error.message || error}`
       );
-      if (force) {
+      if (force && loader) {
         await loader.remove();
         await loader.install();
         getState()!.registerPlugin(
@@ -617,9 +651,22 @@ class Plugin implements AbstractPlugin {
         getRootState().getConfig("pre_installed_module_infos", [])
       );
 
+    const fixedEntry = bundledFixedPlugins[plugin.location];
+    if (fixedEntry) {
+      return {
+        location: fixedEntry.location,
+        plugin_module: fixedEntry.plugin_module,
+        name: plugin.name,
+        loadedWithReload: false,
+        msgs: [],
+      };
+    }
+
     // plugin_installer (CJS) require()s @saltcorn/data/models/plugin at load, so
     // require it lazily here to avoid a require()-in-cycle at module load.
-    const PluginInstaller = require("@saltcorn/plugins-loader/plugin_installer.js");
+    const PluginInstaller =
+      bundledPluginInstaller ||
+      require("@saltcorn/plugins-loader/plugin_installer.js");
     const loader = new PluginInstaller(plugin, {
       scVersion: packagejson.version,
       envVars: { PUPPETEER_SKIP_DOWNLOAD: true },

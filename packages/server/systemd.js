@@ -61,6 +61,7 @@ export default /**
  * @param {object} opts
  */
 (opts) => {
+  if (process.env.ACDE_APP_ID) return;
   try {
     const notify = require("sd-notify");
     getState().log(4, `systemd notify ready`);

@@ -24,7 +24,7 @@ import emergency_layout from "@saltcorn/markup/emergency_layout";
 import oldVm from "vm";
 import Model from "../models/model.js";
 import fetch from "node-fetch";
-import bufferPkg from "buffer/index.js";
+import bufferPkg from "buffer";
 import * as nsMigrate from "../migrate.js";
 import View from "../models/view.js";
 import Trigger from "../models/trigger.js";
@@ -325,10 +325,15 @@ class State {
     this.hasJoinedDynamicUpdateSockets = false;
     this.hasJoinedCollabSockets = false;
     this.nodeHandles = new Map();
+    this.scVersion = "1.7.0-beta.5";
     try {
-      this.scVersion = require("../../package.json").version;
+      this.scVersion = require("../../package.json").version || this.scVersion;
     } catch (e) {
-      this.scVersion = require("../package.json").version;
+      try {
+        this.scVersion = require("../package.json").version || this.scVersion;
+      } catch {
+        // bundled under acdev
+      }
     }
     this.codepage_context = {};
     this.waitingWorkflows = true; //not sure so check

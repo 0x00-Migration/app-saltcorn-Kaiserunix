@@ -119,14 +119,11 @@
     "web-push": "^3.6.7",
     "@saltcorn/types": "1.7.0-beta.5"
   },
-  "optionalDependencies": {
-    "connect-sqlite3": "0.9.17",
-    "sd-notify": "^2.8.0"
-  },
   "repository": "github:saltcorn/saltcorn",
   "devDependencies": {
     "@types/adm-zip": "^0.5.7",
     "@types/jsonwebtoken": "^9.0.0",
+    "@types/node": "^20.14.7",
     "@types/semver": "^7.7.1",
     "adm-zip": "0.5.16",
     "imapflow": "^1.6.1",

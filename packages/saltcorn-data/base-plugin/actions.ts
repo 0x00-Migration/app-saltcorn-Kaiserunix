@@ -44,7 +44,7 @@ const fetch: any = fetchLib; // NodeNext default-import interop for node-fetch
 import oldVm from "vm";
 import db from "../db/index.js";
 import MetaData from "../models/metadata.js";
-import bufferPkg from "buffer/index.js";
+import bufferPkg from "buffer";
 const { VM } = vm2Pkg;
 
 import Table from "../models/table.js";

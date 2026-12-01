@@ -22,10 +22,11 @@ const get_md_file = async (topic, isFullPath) => {
       const fileBuf = await fs.readFile(topic);
       return fileBuf.toString();
     } else {
-      const fp = File.normalise_in_base(
-        path.join(__dirname, "..", "..", "help"),
-        `${topic}.tmd`
-      );
+      const helpRoot =
+        process.env.ACDE_WEB_ROOT
+          ? path.join(process.env.ACDE_WEB_ROOT, "help")
+          : path.join(__dirname, "..", "..", "help");
+      const fp = File.normalise_in_base(helpRoot, `${topic}.tmd`);
       if (!fp) return false;
       const fileBuf = await fs.readFile(fp);
       return fileBuf.toString();

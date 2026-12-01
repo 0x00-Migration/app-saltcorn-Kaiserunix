@@ -4,13 +4,10 @@
  * @module sqlite
  */
 
-import sqlite3 from "sqlite3";
-import type { Database } from "sqlite3";
-const { verbose } = sqlite3;
-verbose();
+import { Database } from "bun:sqlite";
+import { mkdirSync } from "fs";
 import { unlink } from "fs/promises";
-import { createRequire } from "module";
-const require = createRequire(import.meta.url);
+import { dirname } from "path";
 
 import {
   sqlsanitize,
@@ -36,38 +33,147 @@ import {
   do_add_index,
   do_drop_index,
   slugify,
-  withTransaction,
   afterCommit,
-  tryCatchInTransaction,
-  openOrUseTransaction,
-  whenTransactionisFree,
 } from "@saltcorn/db-common/sqlite-commons";
 
 export {
   slugify,
-  withTransaction,
   afterCommit,
-  tryCatchInTransaction,
-  openOrUseTransaction,
-  whenTransactionisFree,
+};
+
+let txQueue: Promise<any> = Promise.resolve();
+let inTransactionDepth = 0;
+
+export const withTransaction = async (f: Function, onError?: Function) => {
+  // Re-entrant nested call inside an active transaction shares the outer tx
+  if (inTransactionDepth > 0) {
+    let aborted = false;
+    const rollbackFn = async () => {
+      aborted = true;
+    };
+    try {
+      const result = await f(rollbackFn);
+      if (aborted) throw new Error("Transaction aborted");
+      return result;
+    } catch (error) {
+      if (onError) return await onError(error);
+      throw error;
+    }
+  }
+
+  const runTx = async () => {
+    inTransactionDepth++;
+    let aborted = false;
+    let rolledBack = false;
+    await query("BEGIN IMMEDIATE");
+    const rollbackFn = async () => {
+      aborted = true;
+      if (!rolledBack) {
+        rolledBack = true;
+        await query("ROLLBACK");
+      }
+    };
+    try {
+      const result = await f(rollbackFn);
+      if (!aborted && !rolledBack) {
+        await query("COMMIT");
+      }
+      return result;
+    } catch (error) {
+      if (!rolledBack) {
+        rolledBack = true;
+        try {
+          await query("ROLLBACK");
+        } catch {
+          // ignore secondary rollback errors
+        }
+      }
+      if (onError) return await onError(error);
+      throw error;
+    } finally {
+      inTransactionDepth--;
+    }
+  };
+
+  const prev = txQueue;
+  let release!: () => void;
+  txQueue = new Promise<void>((res) => {
+    release = res;
+  });
+  await prev;
+  try {
+    return await runTx();
+  } finally {
+    release();
+  }
+};
+
+export const tryCatchInTransaction = async (f: Function, onError: Function) => {
+  try {
+    return await f();
+  } catch (error) {
+    return await onError(error);
+  }
+};
+
+export const openOrUseTransaction = async (f: Function, onError?: Function) => {
+  return await withTransaction(f, onError);
+};
+
+export const whenTransactionisFree = async (f: Function, onError?: Function) => {
+  return await withTransaction(f, onError);
 };
 
 let sqliteDatabase: Database | null = null;
 let connectObj: any = null;
 let current_filepath: string;
 
+const openBunSqlite = (filepath: string): Database => {
+  if (filepath && filepath !== ":memory:") {
+    const dir = dirname(filepath);
+    if (dir) mkdirSync(dir, { recursive: true });
+  }
+  const db = new Database(filepath, { create: true });
+  db.exec("PRAGMA journal_mode = WAL;");
+  db.exec("PRAGMA synchronous = NORMAL;");
+  db.exec("PRAGMA busy_timeout = 10000;");
+  db.exec("PRAGMA foreign_keys = ON;");
+  return db;
+};
+
+const normalizeParamValue = (v: any): any => {
+  if (v === undefined || v === null) return null;
+  if (typeof v === "boolean") return v ? 1 : 0;
+  if (v instanceof Date) return v.toISOString();
+  if (typeof Buffer !== "undefined" && Buffer.isBuffer(v)) return v;
+  if (v instanceof Uint8Array) return v;
+  if (typeof v === "object") return JSON.stringify(v);
+  return v;
+};
+
+const hasMultipleStatements = (sql: string): boolean => {
+  // Strip single/double quoted literals and SQL comments before checking for inner semicolons.
+  const stripped = sql
+    .replace(/--[^\n]*/g, "")
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/'(?:''|[^'])*'/g, "''")
+    .replace(/"(?:""|[^"])*"/g, '""')
+    .trim()
+    .replace(/;+$/, "");
+  return stripped.includes(";");
+};
+
 /**
- * Initializes internals of the the sqlite module.
+ * Initializes internals of the sqlite module.
  * It must be called after importing the module.
  * @function
  * @param {any} getConnectObject
  */
-export const init = (getConnectObject: () => Database): void => {
+export const init = (getConnectObject: () => any): void => {
   if (!sqliteDatabase) {
     connectObj = getConnectObject();
     current_filepath = get_db_filepath();
-    sqliteDatabase = new sqlite3.Database(current_filepath);
-    query("PRAGMA foreign_keys = ON;");
+    sqliteDatabase = openBunSqlite(current_filepath);
   }
 };
 
@@ -115,20 +221,59 @@ export function sql_log(sql: string, vs?: Value[]) {
  * @param {any} params
  * @returns {Promise<object>}
  */
-export function query(sql: string, params?: Value[]): Promise<any> {
+export function query(sql: string, params?: any): Promise<any> {
   sql_log(sql, params);
   return new Promise((resolve, reject) => {
     if (!sqliteDatabase) {
       reject(new Error("The database connection is closed."));
       return;
     }
-    sqliteDatabase.all(sql, params, function (err: any, rows: any) {
-      if (err) {
-        reject(err);
-      } else {
-        resolve({ rows });
+    try {
+      const trimmed = (sql || "").trim();
+      if (!trimmed) {
+        resolve({ rows: [] });
+        return;
       }
-    });
+      const hasParams =
+        params !== undefined &&
+        params !== null &&
+        !(Array.isArray(params) && params.length === 0);
+
+      if (!hasParams) {
+        if (hasMultipleStatements(trimmed)) {
+          sqliteDatabase.exec(trimmed);
+          resolve({ rows: [] });
+          return;
+        }
+        const rows = sqliteDatabase.query(trimmed).all();
+        resolve({ rows: Array.isArray(rows) ? rows : [] });
+        return;
+      }
+
+      if (Array.isArray(params)) {
+        const normalized = params.map(normalizeParamValue);
+        const rows = sqliteDatabase.query(trimmed).all(...normalized);
+        resolve({ rows: Array.isArray(rows) ? rows : [] });
+        return;
+      }
+
+      if (typeof params === "object") {
+        const normalizedObj: Record<string, any> = {};
+        for (const [k, v] of Object.entries(params)) {
+          normalizedObj[k] = normalizeParamValue(v);
+        }
+        const rows = sqliteDatabase.query(trimmed).all(normalizedObj);
+        resolve({ rows: Array.isArray(rows) ? rows : [] });
+        return;
+      }
+
+      const rows = sqliteDatabase
+        .query(trimmed)
+        .all(normalizeParamValue(params));
+      resolve({ rows: Array.isArray(rows) ? rows : [] });
+    } catch (err) {
+      reject(err);
+    }
   });
 }
 
@@ -142,9 +287,9 @@ export const changeConnection = async (connObj: any): Promise<void> => {
   if (!sqliteDatabase) {
     throw new Error("The database connection is closed.");
   }
-  await sqliteDatabase.close();
+  sqliteDatabase.close();
   current_filepath = connObj.sqlite_path;
-  sqliteDatabase = new sqlite3.Database(current_filepath);
+  sqliteDatabase = openBunSqlite(current_filepath);
 };
 
 /**
@@ -372,10 +517,20 @@ export const insert = async (
   obj: Row,
   opts: { noid?: boolean; ignoreExisting?: boolean } = {}
 ): Promise<string | void> => {
+  if (!sqliteDatabase) {
+    throw new Error("The database connection is closed.");
+  }
   const { sql, valList } = buildInsertSql(tbl, obj, opts);
-  await query(sql, valList);
+  sql_log(sql, valList);
+  const normalized = (valList || []).map(normalizeParamValue);
+  const info = sqliteDatabase.query(sql).run(...normalized);
   if (opts.noid) return;
-  // TBD Support of primary key column different from id
+  if (opts.ignoreExisting && info && Number(info.changes) === 0) {
+    return undefined;
+  }
+  if (info && info.lastInsertRowid !== undefined && info.lastInsertRowid !== null) {
+    return Number(info.lastInsertRowid) as any;
+  }
   const ids = await query("SELECT last_insert_rowid() as id");
   return ids.rows[0].id;
 };
@@ -457,9 +612,15 @@ export const drop_reset_schema = async (): Promise<void> => {
   if (!sqliteDatabase) {
     throw new Error("The database connection is closed.");
   }
-  await sqliteDatabase.close();
-  await unlink(current_filepath);
-  sqliteDatabase = new sqlite3.Database(current_filepath);
+  sqliteDatabase.close();
+  for (const suffix of ["", "-wal", "-shm"]) {
+    try {
+      await unlink(`${current_filepath}${suffix}`);
+    } catch (e: any) {
+      if (e?.code !== "ENOENT") throw e;
+    }
+  }
+  sqliteDatabase = openBunSqlite(current_filepath);
 };
 
 /**
@@ -544,12 +705,117 @@ export const get_session_filepath = (): string =>
  * @returns {any} a session.Store instance
  */
 export const getExpressSessionStore = (session: any): any => {
-  const SQLiteStore = require("connect-sqlite3")(session);
-  const db = new sqlite3.Database(get_session_filepath());
-  // wait rather than fail with SQLITE_BUSY if the file is locked; a failed
-  // session write silently logs the user out on their next request
-  db.run("PRAGMA busy_timeout = 10000;");
-  return new SQLiteStore({ db });
+  const Store = session.Store;
+  const sessionPath = get_session_filepath();
+  if (sessionPath && sessionPath !== ":memory:") {
+    const dir = dirname(sessionPath);
+    if (dir) mkdirSync(dir, { recursive: true });
+  }
+  const sdb = new Database(sessionPath, { create: true });
+  sdb.exec("PRAGMA journal_mode = WAL;");
+  sdb.exec("PRAGMA synchronous = NORMAL;");
+  sdb.exec("PRAGMA busy_timeout = 10000;");
+  sdb.exec(`
+    CREATE TABLE IF NOT EXISTS sessions (
+      sid TEXT PRIMARY KEY,
+      sess TEXT NOT NULL,
+      expired INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_sessions_expired ON sessions(expired);
+  `);
+
+  const DEFAULT_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+  const getExpireMs = (sess: any): number => {
+    if (sess?.cookie?.expires) {
+      const ts = new Date(sess.cookie.expires).getTime();
+      if (Number.isFinite(ts)) return ts;
+    }
+    const maxAge = Number(sess?.cookie?.maxAge);
+    return Date.now() + (Number.isFinite(maxAge) && maxAge > 0 ? maxAge : DEFAULT_TTL_MS);
+  };
+
+  class BunSqliteSessionStore extends Store {
+    constructor() {
+      super();
+      const timer = setInterval(() => {
+        try {
+          sdb.query("DELETE FROM sessions WHERE expired <= ?").run(Date.now());
+        } catch {
+          // ignore prune errors
+        }
+      }, 15 * 60 * 1000);
+      if (typeof (timer as any).unref === "function") (timer as any).unref();
+    }
+
+    get(sid: string, cb: (err?: any, session?: any) => void) {
+      try {
+        const row = sdb
+          .query("SELECT sess FROM sessions WHERE sid = ? AND expired > ?")
+          .get(sid, Date.now());
+        if (!row) return cb(null, null);
+        return cb(null, JSON.parse(row.sess));
+      } catch (err) {
+        return cb(err);
+      }
+    }
+
+    set(sid: string, sess: any, cb?: (err?: any) => void) {
+      try {
+        const expired = getExpireMs(sess);
+        sdb
+          .query(
+            "INSERT OR REPLACE INTO sessions (sid, sess, expired) VALUES (?, ?, ?)"
+          )
+          .run(sid, JSON.stringify(sess), expired);
+        cb && cb(null);
+      } catch (err) {
+        cb && cb(err);
+      }
+    }
+
+    touch(sid: string, sess: any, cb?: (err?: any) => void) {
+      try {
+        const expired = getExpireMs(sess);
+        sdb
+          .query("UPDATE sessions SET expired = ? WHERE sid = ?")
+          .run(expired, sid);
+        cb && cb(null);
+      } catch (err) {
+        cb && cb(err);
+      }
+    }
+
+    destroy(sid: string, cb?: (err?: any) => void) {
+      try {
+        sdb.query("DELETE FROM sessions WHERE sid = ?").run(sid);
+        cb && cb(null);
+      } catch (err) {
+        cb && cb(err);
+      }
+    }
+
+    clear(cb?: (err?: any) => void) {
+      try {
+        sdb.query("DELETE FROM sessions").run();
+        cb && cb(null);
+      } catch (err) {
+        cb && cb(err);
+      }
+    }
+
+    length(cb: (err?: any, count?: number) => void) {
+      try {
+        const row = sdb
+          .query("SELECT COUNT(*) as c FROM sessions WHERE expired > ?")
+          .get(Date.now());
+        cb(null, Number(row?.c || 0));
+      } catch (err) {
+        cb(err);
+      }
+    }
+  }
+
+  return new BunSqliteSessionStore();
 };
 
 /**

@@ -1,5 +1,11 @@
 node_modules/
 .acde/
+/public/
+packages/*/dist/
+!packages/saltcorn-builder/dist/
+!packages/workflow-editor/dist/
+acde-backend/migrations_registry.js
+acde-backend/locales_registry.js
 *.log
 .DS_Store
 plugin_packages/
@@ -9,3 +15,4 @@ git_plugins/
 *.sqlite-journal
 *.sqlite-wal
 *.sqlite-shm
+*.tsbuildinfo

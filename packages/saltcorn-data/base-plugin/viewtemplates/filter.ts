@@ -736,17 +736,19 @@ const run = async (
       } = segment;
       let label = action_label || action_name;
       if (label === " ") label = "";
-      const confirmStr = confirm
-        ? `if(confirm('${extra.req.__("Are you sure?")}'))`
-        : "";
+      const wrapConfirm = (code: string) =>
+        confirm
+          ? `(function(el){window.scAcdeConfirm(${JSON.stringify(
+              extra.req.__("Are you sure?")
+            )}).then(function(ok){if(ok){${code.replace(/\bthis\b/g, "el")}}});})(this)`
+          : code;
 
       if (action_name === "Clear") {
+        const clearJs = `clear_state('${configuration?.omit_fields || ""}', this)`;
         if (action_style === "btn-link")
           return a(
             {
-              onclick: `${confirmStr}clear_state('${
-                configuration?.omit_fields || ""
-              }', this)`,
+              onclick: wrapConfirm(clearJs),
               class: [action_class],
               href: "javascript:void(0)",
             },
@@ -758,9 +760,7 @@ const run = async (
         else
           return button(
             {
-              onClick: `${confirmStr}clear_state('${
-                configuration?.omit_fields || ""
-              }', this)`,
+              onClick: wrapConfirm(clearJs),
               class: [
                 `btn ${action_style || "btn-primary"}`,
                 action_size,
@@ -776,10 +776,9 @@ const run = async (
         const withState =
           action_row_variable === "each_matching_row" ||
           action_row_variable === "state";
+        const actionJs = `${segment.spinner ? "spin_action_link(this);" : ""}view_post('${viewname}', 'run_action', {rndid:'${segment.rndid}'}, null, ${withState});`;
         const url = {
-          javascript:
-            `${confirmStr}{${segment.spinner ? "spin_action_link(this);" : ""}view_post('${viewname}', 'run_action', {rndid:'${segment.rndid}'}, ` +
-            `null, ${withState});}`,
+          javascript: wrapConfirm(actionJs),
         };
 
         return action_link(url, extra.req, segment as any);

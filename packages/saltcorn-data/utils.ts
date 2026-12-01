@@ -3,7 +3,7 @@
  * @module utils
  */
 import unidecode from "unidecode";
-import Docker from "dockerode";
+// dockerode removed for Dopame OS (no Docker daemon; avoids ssh2/cpu-features nan native addon)
 // db/index and db/state are accessed lazily (inside the functions that use them)
 // rather than statically imported, so utils.ts stays a leaf in the module graph.
 // db/index imports utils (isNode) at module-evaluation time, so a static import
@@ -11,9 +11,16 @@ import Docker from "dockerode";
 // zone error.
 import { createRequire } from "module";
 const require = createRequire(import.meta.url);
+let _dbRef: any = null;
+let _stateModRef: any = null;
+export const registerUtilsRuntimeRefs = (dbRef: any, stateModRef: any): void => {
+  _dbRef = dbRef;
+  _stateModRef = stateModRef;
+};
 const dbMod = (): typeof import("./db/index.js").default =>
-  (require("./db/index.js") as any).default;
-const stateMod = (): typeof import("./db/state.js") => require("./db/state.js");
+  _dbRef || (require("./db/index.js") as any).default;
+const stateMod = (): typeof import("./db/state.js") =>
+  _stateModRef || require("./db/state.js");
 import { serialize, deserialize } from "v8";
 import { createReadStream, readdirSync } from "fs";
 import { GenObj, instanceOfType } from "@saltcorn/types/common_types";
@@ -739,35 +746,16 @@ const __dirname =
     : "";
 const dataModulePath = __dirname;
 
-const imageAvailable = async (imageName: string, preferedVersion: string) => {
-  const docker = new Docker();
-  try {
-    const image = docker.getImage(`${imageName}:${preferedVersion}`);
-    await image.inspect();
-    return { installed: true, version: preferedVersion };
-  } catch (e) {
-    try {
-      const images = await docker.listImages({
-        filters: { reference: [`${imageName}:*`] },
-      });
-      const tags = images.flatMap((img: any) => img.RepoTags || []);
-      if (tags.length > 0)
-        return { installed: true, version: tags[0].split(":")[1] };
-    } catch (err: any) {
-      stateMod()
-        .getState()!
-        .log(5, `Error checking for ${imageName} image: ${err.message || err}`);
-    }
-    return { installed: false };
-  }
+const imageAvailable = async (
+  _imageName: string,
+  _preferedVersion: string
+): Promise<{ installed: boolean; version?: string }> => {
+  return { installed: false };
 };
 
-const pluginsFolderRoot = path.join(
-  os.homedir(),
-  ".local",
-  "share",
-  "saltcorn-plugins"
-);
+const pluginsFolderRoot = process.env.ACDE_APP_DATA
+  ? path.join(process.env.ACDE_APP_DATA, "plugins")
+  : path.join(os.homedir(), ".local", "share", "saltcorn-plugins");
 
 const decodeProvisioningProfile = async (provisioningProfile: string) => {
   stateMod()

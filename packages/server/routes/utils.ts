@@ -535,14 +535,22 @@ const getSessionStore = (pruneInterval?: number) => {
     console.warn(
       "WARNING: Session secret not set, degrading functionality. Set session_secret in the config file"
     );
-  let sameSite = getState()!.getConfig("cookie_samesite", "None").toLowerCase();
+  const isAcde = !!process.env.ACDE_APP_ID;
+  let sameSite = isAcde
+    ? "lax"
+    : getState()!.getConfig("cookie_samesite", "None").toLowerCase();
   if (sameSite === "unset") sameSite = undefined;
   return session({
     store: db.getExpressSessionStore(session, { pruneInterval }),
     secret: db.connectObj.session_secret || generateString(),
     resave: false,
     saveUninitialized: false,
-    cookie: { maxAge: 30 * 24 * 60 * 60 * 1000, sameSite, secure: "auto" }, // 30 days
+    cookie: {
+      maxAge: 30 * 24 * 60 * 60 * 1000,
+      sameSite,
+      secure: isAcde ? false : "auto",
+      httpOnly: true,
+    }, // 30 days
   });
 };
 

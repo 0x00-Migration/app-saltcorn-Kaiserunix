@@ -253,7 +253,7 @@ const tableForm = async (table: any, req: Req) => {
               name: "versioned",
               attributes: {
                 onChange:
-                  "if(!this.checked && !confirm('Are you sure? This will delete all history')) {this.checked = true; return false}",
+                  "if(!this.checked){var el=this;el.checked=true;window.scAcdeConfirm('Are you sure? This will delete all history').then(function(ok){if(ok)el.checked=false;});}",
               },
               type: "Bool",
               help: {

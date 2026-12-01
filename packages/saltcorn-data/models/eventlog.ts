@@ -11,13 +11,17 @@ import type { Where, SelectOptions } from "@saltcorn/db-common/internal";
 import moment from "moment";
 import MetaData from "./metadata.js";
 
-let packagejson: any = null;
+let packagejson: any = { version: "1.7.0-beta.5" };
 import { createRequire } from "module";
 const require = createRequire(import.meta.url);
 try {
   packagejson = require("../package.json");
 } catch (error: any) {
-  packagejson = require("../../package.json");
+  try {
+    packagejson = require("../../package.json");
+  } catch {
+    // bundled under acdev
+  }
 }
 
 /**

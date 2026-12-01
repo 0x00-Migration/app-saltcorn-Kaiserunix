@@ -56,6 +56,7 @@
   },
   "devDependencies": {
     "@saltcorn/db-common": "1.7.0-beta.5",
+    "@saltcorn/types": "1.7.0-beta.5",
     "@types/fs-extra": "^11.0.4",
     "@types/node": "^20.14.7",
     "@types/semver": "^7.7.1",

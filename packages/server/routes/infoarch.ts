@@ -74,7 +74,7 @@ router.get(
               class: "btn btn-outline-secondary",
               type: "button",
               onclick:
-                "ajax_post('/site-structure/create-snapshot/'+prompt('Name of snapshot (optional)'))",
+                "window.scAcdePrompt('Name of snapshot (optional)').then(function(v){if(v!==null)ajax_post('/site-structure/create-snapshot/'+encodeURIComponent(v))})",
             },
             req.__("Snapshot now")
           )

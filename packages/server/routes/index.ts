@@ -39,6 +39,7 @@ import diagram from "./diagram.js";
 import registry from "./registry.js";
 import sync from "./sync.js";
 import entities from "./entities.js";
+import acdeExtras from "./acde_extras.js";
 import { Req, Res } from "@saltcorn/types/base_types";
 
 export default /**
@@ -83,4 +84,5 @@ export default /**
   app.use("/registry-editor", registry);
   app.use("/sync", sync);
   app.use("/entities", entities);
+  app.use(acdeExtras);
 };

@@ -37,7 +37,8 @@ import { generateString } from "@saltcorn/types/generators";
 /**
  * Default data path?
  */
-const defaultDataPath = pathsWithApp.data;
+const defaultDataPath =
+  process.env.ACDE_APP_DATA || pathsWithApp.data;
 
 /**
  * @param x
@@ -58,6 +59,7 @@ const stringToBool = (x: any) =>
  * @returns - Return current Git commit
  */
 const getGitRevision = () => {
+  if (process.env.ACDE_APP_ID) return null;
   let options = { stdio: "pipe", cwd: __dirname };
   try {
     return childProcessPkg
@@ -82,11 +84,15 @@ const getGitRevision = () => {
  */
 const getConnectObject = (connSpec: any = {}) => {
   const git_commit = getGitRevision();
-  let sc_version;
+  let sc_version = "1.7.0-beta.5";
   try {
-    sc_version = require("../../package.json").version;
+    sc_version = require("../../package.json").version || sc_version;
   } catch (error) {
-    sc_version = require("../package.json").version;
+    try {
+      sc_version = require("../package.json").version || sc_version;
+    } catch {
+      // bundled under acdev: use fallback Saltcorn version
+    }
   }
   var connObj: any = { git_commit, sc_version };
   const fileCfg = getConfigFile() || {};
@@ -123,7 +129,11 @@ const getConnectObject = (connSpec: any = {}) => {
     default: false,
     transform: stringToBool,
   });
-  setKey("file_store", "SALTCORN_FILE_STORE", { default: pathsWithApp.data });
+  setKey("file_store", "SALTCORN_FILE_STORE", {
+    default: process.env.ACDE_APP_DATA
+      ? join(process.env.ACDE_APP_DATA, "files")
+      : pathsWithApp.data,
+  });
   setKey("default_schema", "SALTCORN_DEFAULT_SCHEMA", { default: "public" });
   setKey("fixed_configuration", "SALTCORN_FIXED_CONFIGURATION", {
     default: {},
@@ -211,7 +221,7 @@ const getConnectObject = (connSpec: any = {}) => {
 /**
  * Path to Config directory
  */
-const configFileDir = pathsNoApp.config;
+const configFileDir = process.env.ACDE_APP_DATA || pathsNoApp.config;
 /**
  * Path to config file .saltcorn
  */

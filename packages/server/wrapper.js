@@ -40,6 +40,14 @@ const get_menu = (req) => {
     req
   );
   const extra_menu = extra_menu_all.filter((item) => !item.isUser);
+  if (role === 1 && !extra_menu.some((item) => item.link === "/acde-tools")) {
+    extra_menu.push({
+      label: req.__("Dopame Tools"),
+      icon: "fas fa-toolbox",
+      link: "/acde-tools",
+      altlinks: ["/acde-tools"],
+    });
+  }
   const user_menu = extra_menu_all.filter((item) => item.isUser);
   // return menu
   return [
@@ -155,7 +163,10 @@ const get_headers = (req, version_tag, description, extras = []) => {
       }">`,
     });
   }
-  if (pwa_enabled || (push_notify_enabled && req.user?.id)) {
+  if (
+    !process.env.ACDE_APP_ID &&
+    (pwa_enabled || (push_notify_enabled && req.user?.id))
+  ) {
     from_cfg.push({
       scriptBody: `if('serviceWorker' in navigator) {
         navigator.serviceWorker.register('/serviceworker.js', { scope: '/' });
