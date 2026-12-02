@@ -3,7 +3,7 @@
   "type": "app",
   "id": "saltcorn",
   "label": "Saltcorn",
-  "icon": "dopame-dash",
+  "icon": "dash",
   "entry": "/",
   "framework": "none",
   "public": "public",
