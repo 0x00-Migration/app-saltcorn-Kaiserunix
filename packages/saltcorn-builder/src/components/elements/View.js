@@ -273,9 +273,13 @@ const ViewSettings = () => {
       {relationsData ? (
         <Fragment>
           <div>
-            <label>View to {options.mode === "show" ? "embed" : "show"}</label>
+            <label htmlFor={`view-select-${node_id}`}>
+              View to {options.mode === "show" ? "embed" : "show"}
+            </label>
             {options.inJestTestingMode ? null : (
               <Select
+                inputId={`view-select-${node_id}`}
+                aria-label={`View to ${options.mode === "show" ? "embed" : "show"}`}
                 options={viewOptions}
                 value={selectedView}
                 className={builderSelectClassName("react-select view-selector")}
