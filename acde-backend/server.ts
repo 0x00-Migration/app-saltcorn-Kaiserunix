@@ -58,6 +58,7 @@ function loadOrCreateSecrets(dataDir: string): {
 
 function resolveWebRoot(): string {
   const candidates = [
+    path.resolve(import.meta.dir, "../../web"),
     path.resolve(import.meta.dir, "../web"),
     path.resolve(import.meta.dir, "../public"),
     path.resolve(process.cwd(), "public"),

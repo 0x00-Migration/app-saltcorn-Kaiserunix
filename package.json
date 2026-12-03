@@ -27,7 +27,7 @@
     "socket.io": "4.8.1"
   },
   "devDependencies": {
-    "@acde/api": "https://pkgs.dopame.ai/acdev/0.1.3/acde-api-0.1.3.tar.gz",
+    "@acde/api": "file:./.acde-sdk",
     "@types/react": "^18.2.0",
     "@types/react-dom": "^18.2.0",
     "fs-extra": "11.3.5",
