@@ -15,7 +15,7 @@ import Form from "@saltcorn/data/models/form";
 import { getState } from "@saltcorn/data/db/state";
 import s3storage from "../s3storage.js";
 // @ts-ignore
-import resizer from "resize-with-sharp-or-jimp";
+import Jimp from "jimp";
 import db from "@saltcorn/data/db";
 
 import { renderForm } from "@saltcorn/markup";
@@ -542,12 +542,12 @@ router.get(
       );
       const fnm = `${basenm}_w${width}${height ? `_h${height}` : ""}`;
       if (!fs.existsSync(fnm)) {
-        await resizer({
-          fromFileName: file.location,
-          width,
-          height,
-          toFileName: fnm,
-        });
+        // Pure-JS jimp instead of resize-with-sharp-or-jimp: bundling sharp makes Bun
+        // auto-install native @img/sharp-* from npm at backend startup (offline Dopame OS stalls).
+        // Encode with the source MIME because fnm has no image extension for jimp to infer.
+        const image = await Jimp.read(file.location);
+        image.resize(width, height || Jimp.AUTO);
+        await fs.promises.writeFile(fnm, await image.getBufferAsync(image.getMIME()));
       }
       res.sendFile(fnm, { dotfiles: "allow" });
     } else {

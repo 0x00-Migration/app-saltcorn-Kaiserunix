@@ -65,20 +65,61 @@
     // ignore
   }
 
-  // 2b. Monaco Web Worker guard (libacde workers cannot synchronously importScripts from backend)
+  // 2b. Monaco Web Worker guard. The vendored monaco/editor/editor.main.js overwrites
+  // MonacoEnvironment with blob: workers that importScripts("http://acde.local/..."), which
+  // libacde on Linux cannot resolve inside a blob worker (NetworkError + "Canceled" spam).
+  // Pin MonacoEnvironment and start the classic worker bundles from their same-origin URL;
+  // if that throws, Monaco falls back to running worker code on the main thread.
   try {
-    if (typeof window.MonacoEnvironment === "undefined") {
-      window.MonacoEnvironment = {
-        getWorker: function () {
-          return {
-            postMessage: function () {},
-            terminate: function () {},
-            addEventListener: function () {},
-            removeEventListener: function () {},
-            onmessage: null,
-            onerror: null,
-          };
-        },
+    var MONACO_WORKERS = {
+      json: "json.worker-DKiEKt88.js",
+      css: "css.worker-HnVq6Ewq.js",
+      scss: "css.worker-HnVq6Ewq.js",
+      less: "css.worker-HnVq6Ewq.js",
+      html: "html.worker-B51mlPHg.js",
+      handlebars: "html.worker-B51mlPHg.js",
+      razor: "html.worker-B51mlPHg.js",
+      typescript: "ts.worker-CMbG-7ft.js",
+      javascript: "ts.worker-CMbG-7ft.js",
+    };
+    var monacoEnv = {
+      getWorker: function (_moduleId, label) {
+        var file = MONACO_WORKERS[label] || "editor.worker-Be8ye1pW.js";
+        return new Worker("/monaco/assets/" + file, { name: label });
+      },
+    };
+    Object.defineProperty(window, "MonacoEnvironment", {
+      configurable: true,
+      get: function () {
+        return monacoEnv;
+      },
+      set: function (next) {
+        // Keep extra settings (e.g. globalAPI) but never the blob-based worker factory.
+        if (next && typeof next === "object") {
+          Object.keys(next).forEach(function (key) {
+            if (key !== "getWorker" && key !== "getWorkerUrl") monacoEnv[key] = next[key];
+          });
+        }
+      },
+    });
+  } catch (_e) {
+    // ignore
+  }
+
+  // 2c. Monaco sees the libacde UA (AppleWebKit, no Chrome) as Safari and pre-arms a
+  // clipboard.write() on every click, cancelling the previous one. Safari rejects that write
+  // with NotAllowedError, which Monaco ignores; libacde rejects with "Canceled", which Monaco
+  // logs as a console error. Report only that cancellation the way Safari does.
+  try {
+    if (typeof Clipboard !== "undefined" && typeof Clipboard.prototype.write === "function") {
+      var origClipboardWrite = Clipboard.prototype.write;
+      Clipboard.prototype.write = function () {
+        return origClipboardWrite.apply(this, arguments).catch(function (err) {
+          if (err && err.name === "Canceled") {
+            throw new DOMException("Clipboard write was cancelled", "NotAllowedError");
+          }
+          throw err;
+        });
       };
     }
   } catch (_e) {
