@@ -21,15 +21,36 @@ function loadOrCreateSecrets(dataDir: string): {
 } {
   fs.mkdirSync(dataDir, { recursive: true });
   const cfgPath = path.join(dataDir, "config.json");
-  let cfg: Record<string, string> = {};
-  if (fs.existsSync(cfgPath)) {
-    const raw = fs.readFileSync(cfgPath, "utf8");
-    const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      throw new Error(`Corrupted Saltcorn config.json at ${cfgPath}`);
+
+  // Exclusive creation (`wx`) on first boot prevents concurrent backend startups
+  // from racing and overwriting each other's session/JWT signing secrets.
+  if (!fs.existsSync(cfgPath)) {
+    const initial = {
+      SALTCORN_SESSION_SECRET: crypto.randomBytes(32).toString("hex"),
+      SALTCORN_JWT_SECRET: crypto.randomBytes(64).toString("hex"),
+    };
+    try {
+      fs.writeFileSync(cfgPath, JSON.stringify(initial, null, 2) + "\n", {
+        encoding: "utf8",
+        mode: 0o600,
+        flag: "wx",
+      });
+      return initial;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException)?.code !== "EEXIST") {
+        throw err;
+      }
+      // Another process created config.json first; fall through and read it.
     }
-    cfg = parsed;
   }
+
+  let cfg: Record<string, string> = {};
+  const raw = fs.readFileSync(cfgPath, "utf8");
+  const parsed = JSON.parse(raw);
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error(`Corrupted Saltcorn config.json at ${cfgPath}`);
+  }
+  cfg = parsed;
 
   let dirty = false;
   if (!cfg.SALTCORN_SESSION_SECRET) {
@@ -42,7 +63,7 @@ function loadOrCreateSecrets(dataDir: string): {
   }
 
   if (dirty) {
-    const tmpPath = `${cfgPath}.${process.pid}.tmp`;
+    const tmpPath = `${cfgPath}.${process.pid}.${crypto.randomBytes(4).toString("hex")}.tmp`;
     fs.writeFileSync(tmpPath, JSON.stringify(cfg, null, 2) + "\n", {
       encoding: "utf8",
       mode: 0o600,

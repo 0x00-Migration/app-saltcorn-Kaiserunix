@@ -344,8 +344,10 @@ const ViewSettings = () => {
       theview?.viewtemplate === "Edit" &&
       targetTable ? (
         <div>
-          <label>{t("Order field")}</label>
+          <label htmlFor="sc-view-order-field">{t("Order field")}</label>
           <select
+            id="sc-view-order-field"
+            aria-label={t("Order field")}
             value={order_field}
             className="form-control form-select"
             onChange={setAProp("order_field")}
@@ -363,8 +365,10 @@ const ViewSettings = () => {
       {options.mode !== "edit" && (
         <Fragment>
           <div>
-            <label>{t("State")}</label>
+            <label htmlFor="sc-view-state">{t("State")}</label>
             <select
+              id="sc-view-state"
+              aria-label={t("State")}
               value={state}
               className="form-control form-select"
               onChange={setAProp("state")}

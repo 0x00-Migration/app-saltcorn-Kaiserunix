@@ -1,6 +1,6 @@
 # Saltcorn for Dopame OS
 
-Local-first port of [Saltcorn](https://github.com/saltcorn/saltcorn) (MIT) — the open-source no-code database application builder — packaged for **Dopame OS** (`acdev`, Bun + `bun:sqlite`, zero external DB/CDN dependencies).
+Local-first port of [Saltcorn](https://github.com/saltcorn/saltcorn) (`v1.7.0-beta.5`, commit `f083c44b37`, by Tom Nielsen, MIT License) — the open-source no-code database application builder — packaged for **Dopame OS** (`acdev 1.2.3`, Bun `1.4.5` + `bun:sqlite`, zero external DB/CDN dependencies, zero `.node`/`.so` native addons).
 
 ## Architecture & Dopame OS Adaptations
 
@@ -71,3 +71,14 @@ acdev build
 # 4. Run end-to-end automated tests (Core Features 1-4 + Accessible Composer + 5 Actions + 4 Tools)
 acdev test
 ```
+
+---
+
+## AI Tools Disclosure
+
+- **Tools used**: Antigravity (Google Gemini) + Codex CLI (`gpt-6.2-astra`) + official `acdev` skill.
+- **Scope**: Upstream repository audit, `bun:sqlite` & offline plugin/migration bundling, `libacde` compatibility shims (including pure-JS `jimp` image resizing and same-origin Monaco worker guards), Accessible Page Composer (`+10`), supervisor actions (`+15`), 4 Dopame Studio tools (`+20`), and E2E test authoring; verified locally, on real Ubuntu 24.04 Linux, and via `ubuntu-24.04` GitHub Actions CI.
+
+## License
+
+Upstream MIT License by Tom Nielsen preserved intact in [LICENSE](./LICENSE). All Dopame OS port modifications are released under the MIT License.

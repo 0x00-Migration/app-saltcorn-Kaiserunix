@@ -1162,16 +1162,19 @@ const helpLink = ({ topic, context, dynContext, plugin }: any) => {
     qs += `${encodeURIComponent(k)}=${encodeURIComponent(context[k])}&`;
   });
   const basepath = plugin ? `/admin/help-plugin/${plugin}` : "/admin/help";
+  const helpLabel = `Help: ${String(topic || "topic")}`;
   return a(
     {
       href: `javascript:ajax_modal('${basepath}/${topic}?${qs}')`,
+      "aria-label": helpLabel,
+      title: helpLabel,
       "data-dyn-href":
         !!dynContext &&
         `\`javascript:ajax_modal('${basepath}/${topic}?${qs}&${dynContext
           .map((k: string) => `${k}=\${${k}}`)
           .join("&")}')\``,
     },
-    i({ class: "fas fa-question-circle ms-1" })
+    i({ class: "fas fa-question-circle ms-1", "aria-hidden": "true" })
   );
 };
 const mkSubLabelAndHelp = (hdr: any) => {

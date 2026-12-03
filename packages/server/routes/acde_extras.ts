@@ -831,7 +831,11 @@ router.post(
     }
 
     const pk = table.pk_name || "id";
-    const fieldNames = editableFields.map((f: any) => f.name);
+    // Include ALL stored non-calculated fields (including File references) in the undo fingerprint
+    // so attaching a file or editing any column on a generated row prevents accidental deletion.
+    const fieldNames = (table.getFields ? table.getFields() : [])
+      .filter((f: any) => !f.primary_key && !f.calculated)
+      .map((f: any) => f.name);
     const insertedIds: any[] = [];
     const batchEntries: Array<{ id: any; fingerprint: string }> = [];
     const errors: string[] = [];
@@ -884,7 +888,7 @@ router.post(
   "/acde-api/tools/delete-sample-batch",
   isAdminJson,
   error_catcher(async (req: Req, res: Res) => {
-    const { tableId, tableName, batchId, ids } = req.body || {};
+    const { tableId, tableName, batchId } = req.body || {};
     const table = tableId
       ? Table.findOne({ id: Number(tableId) })
       : tableName
@@ -896,44 +900,53 @@ router.post(
     }
     const pk = table.pk_name || "id";
 
-    if (typeof batchId === "string" && batchId.trim()) {
-      const batch = sampleBatches.get(batchId.trim());
-      if (!batch || batch.tableId !== table.id) {
-        res.status(404).json({
-          code: "not_found",
-          error: "Sample batch not found or already undone",
-        });
-        return;
-      }
-      let deletedCount = 0;
-      let skippedCount = 0;
-      for (const entry of batch.entries) {
-        const current = await table.getRow({ [pk]: entry.id });
-        if (!current) continue;
-        if (rowFingerprint(current, batch.fieldNames) !== entry.fingerprint) {
-          skippedCount++;
-          continue;
-        }
-        await table.deleteRows({ [pk]: entry.id }, req.user);
-        deletedCount++;
-      }
-      sampleBatches.delete(batchId.trim());
-      res.json({ ok: true, tableName: table.name, deletedCount, skippedCount });
+    if (typeof batchId !== "string" || !batchId.trim()) {
+      res.status(400).json({
+        code: "invalid_batch",
+        error: "A server-issued batchId is required to undo generated sample rows",
+      });
       return;
     }
 
-    if (!Array.isArray(ids) || ids.length === 0) {
-      res.status(400).json({ error: "batchId or non-empty ids array is required" });
+    const batch = sampleBatches.get(batchId.trim());
+    if (!batch || batch.tableId !== table.id) {
+      res.status(404).json({
+        code: "not_found",
+        error: "Sample batch not found or already undone",
+      });
       return;
     }
+
+    // Refuse undo if table columns changed after sample generation (e.g. a new File or stored column was added)
+    const currentFieldNames = (table.getFields ? table.getFields() : [])
+      .filter((f: any) => !f.primary_key && !f.calculated)
+      .map((f: any) => f.name);
+    if (
+      currentFieldNames.length !== batch.fieldNames.length ||
+      currentFieldNames.some((name: string, idx: number) => name !== batch.fieldNames[idx])
+    ) {
+      sampleBatches.delete(batchId.trim());
+      res.status(409).json({
+        code: "schema_changed",
+        error: "Table schema changed after sample generation; undo skipped to protect edited rows",
+      });
+      return;
+    }
+
     let deletedCount = 0;
-    for (const id of ids) {
-      const existing = await table.getRow({ [pk]: id });
-      if (!existing) continue;
-      await table.deleteRows({ [pk]: id }, req.user);
+    let skippedCount = 0;
+    for (const entry of batch.entries) {
+      const current = await table.getRow({ [pk]: entry.id });
+      if (!current) continue;
+      if (rowFingerprint(current, batch.fieldNames) !== entry.fingerprint) {
+        skippedCount++;
+        continue;
+      }
+      await table.deleteRows({ [pk]: entry.id }, req.user);
       deletedCount++;
     }
-    res.json({ ok: true, tableName: table.name, deletedCount });
+    sampleBatches.delete(batchId.trim());
+    res.json({ ok: true, tableName: table.name, deletedCount, skippedCount });
   })
 );
 

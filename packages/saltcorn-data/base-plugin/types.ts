@@ -2639,12 +2639,22 @@ const bool = {
               ? "&#10004;"
               : "&#10008;"
             : v
-              ? i({
-                  class: "fas fa-lg fa-check-circle text-success",
-                })
-              : i({
-                  class: "fas fa-lg fa-times-circle text-danger",
-                }),
+              ? span(
+                  i({
+                    class: "fas fa-lg fa-check-circle text-success",
+                    "aria-hidden": "true",
+                    title: "True",
+                  }),
+                  span({ class: "visually-hidden" }, "True")
+                )
+              : span(
+                  i({
+                    class: "fas fa-lg fa-times-circle text-danger",
+                    "aria-hidden": "true",
+                    title: "False",
+                  }),
+                  span({ class: "visually-hidden" }, "False")
+                ),
     },
     /**
      * @namespace
